@@ -2,6 +2,11 @@
 
 The `pokie` command-line interface.
 
+```bash
+npm install -g @fromstan/pokie-cli
+pokie --help
+```
+
 ## Development
 
 During the migration, link the sibling core and Studio checkouts once:
@@ -26,6 +31,10 @@ pokie build demo.blueprint.json --target tsPackage --out demo-package
 ```
 
 The CLI owns the `pokie` binary. It launches Studio through `@fromstan/pokie-studio`.
+
+## Documentation
+
+See [docs/cli.md](docs/cli.md) for the full command reference and Studio workflows.
 
 ## License
 
