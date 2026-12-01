@@ -18,10 +18,11 @@ npm install -g @fromstan/pokie-cli
 pokie --help
 ```
 
-Without a global install:
+In a project:
 
 ```bash
-npx @fromstan/pokie-cli --help
+npm install @fromstan/pokie-cli
+npx pokie --help
 ```
 
 ## What it does
