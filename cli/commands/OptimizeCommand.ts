@@ -21,6 +21,9 @@ import {
 import type {OptimizationEvidence, OptimizationRequest, OptimizationResult} from "@fromstan/pokie-core";
 import {createCommanderCliCommand, isCommanderHelpDisplay} from "./internal/CommanderCliAdapter.js";
 
+const USAGE =
+    "Usage: pokie optimize <source> [--policy <file>] [--apply <review.json>] [--out <path>] [--format json] [--progress]";
+
 /** Conversion remains `build SOURCE --target TARGET`; this command returns only same-type math candidates. */
 export class OptimizeCommand implements CliCommandHandling {
     private readonly service: ProjectOptimizationService;
@@ -50,6 +53,19 @@ export class OptimizeCommand implements CliCommandHandling {
                 await command.parseAsync(args, {from: "user"});
             } catch (error) {
                 if (isCommanderHelpDisplay(error)) return 0;
+                const code = (error as {code?: string} | null)?.code;
+                if (code?.startsWith("commander.")) {
+                    const flag = /'(--?[^'\s]+)/.exec(error instanceof Error ? error.message : "")?.[1];
+                    const message =
+                        code === "commander.missingArgument" || code === "commander.excessArguments"
+                            ? USAGE
+                            : code === "commander.optionMissingArgument" && flag !== undefined
+                              ? `${flag} requires a value. ${USAGE}`
+                              : code === "commander.unknownOption" && flag !== undefined
+                                ? `Unknown option "${flag}". ${USAGE}`
+                                : error instanceof Error ? error.message : String(error);
+                    throw new OptimizationInputError([{path: flag?.replace(/^--/, "") ?? "arguments", message}]);
+                }
                 throw error;
             }
             const options = command.opts<{policy?: string; out?: string; format: string; progress?: boolean; apply?: string}>();

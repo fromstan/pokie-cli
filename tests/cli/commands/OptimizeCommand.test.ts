@@ -143,6 +143,28 @@ describe("OptimizeCommand --apply", () => {
         logSpy.mockRestore();
     });
 
+    it("turns a missing option value into a friendly invalid-request diagnostic", async () => {
+        const exitCode = await new OptimizeCommand().run(["source.blueprint.json", "--policy"]);
+
+        const result = JSON.parse(logSpy.mock.calls[0][0]);
+        expect(exitCode).toBe(3);
+        expect(result.status).toBe("invalid");
+        expect(result.diagnostics).toEqual([
+            expect.objectContaining({path: "policy", message: expect.stringContaining("--policy requires a value")}),
+        ]);
+    });
+
+    it("turns an unknown option into a friendly invalid-request diagnostic", async () => {
+        const exitCode = await new OptimizeCommand().run(["source.blueprint.json", "--bogus"]);
+
+        const result = JSON.parse(logSpy.mock.calls[0][0]);
+        expect(exitCode).toBe(3);
+        expect(result.status).toBe("invalid");
+        expect(result.diagnostics).toEqual([
+            expect.objectContaining({path: "bogus", message: expect.stringContaining('Unknown option "--bogus"')}),
+        ]);
+    });
+
     it("reuses evidence.request from a reviewed optimize output when --policy is omitted", async () => {
         const reviewFile = path.join(directory, "review.json");
         fs.writeFileSync(reviewFile, JSON.stringify({status: "success", evidence: {request}, review: {}}));
