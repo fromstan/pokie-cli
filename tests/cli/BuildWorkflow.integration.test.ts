@@ -225,7 +225,7 @@ describe("CLI workflow (integration): pokie build output passes validate/sim/rep
 
     it("prints exact whole-round free-games RTP for an exact Blueprint Outcome Library", async () => {
         const freeGamesPath = path.join(workDir, "free-games-scope.json");
-        fs.copyFileSync(path.join(__dirname, "..", "e2e", "fixtures", "free-games-scope.json"), freeGamesPath);
+        fs.copyFileSync(path.join(__dirname, "..", "fixtures", "free-games-scope.json"), freeGamesPath);
         const freeGamesOutcomeDir = path.join(workDir, "free-games-outcomes");
 
         expect(await new BuildCommand("1.3.0").run([

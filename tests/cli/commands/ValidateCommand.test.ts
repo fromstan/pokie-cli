@@ -846,7 +846,7 @@ describe("advanced validation report publication", () => {
 it("keeps the default gate structural even when an advanced check finds a counterexample", async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "validation-advanced-counterexample-"));
     const file = path.join(root, "free-games.blueprint.json");
-    fs.copyFileSync(path.join(__dirname, "../../e2e/fixtures/free-games-scope.json"), file);
+    fs.copyFileSync(path.join(__dirname, "../../fixtures/free-games-scope.json"), file);
     const log = jest.spyOn(console, "log").mockImplementation(() => undefined);
     try {
         expect(await new ValidateCommand().run([file, "--format", "json"])).toBe(0);
