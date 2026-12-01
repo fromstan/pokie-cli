@@ -25,8 +25,7 @@
         "build": "shx rm -rf dist && tsc -p tsconfig.json && npm run build-client && shx chmod +x dist/cli/pokie.js",
         "build-client": "tsc -p tsconfig.client.json && shx cp cli/client/index.html cli/client/style.css dist/cli/client/",
         "test": "NODE_OPTIONS=--experimental-vm-modules jest --runInBand",
-        "prepack": "npm run build",
-        "start-studio": "node scripts/start-studio.mjs"
+        "prepack": "npm run build"
     },
     "dependencies": {
         "@fromstan/pokie-core": "2.0.0",
