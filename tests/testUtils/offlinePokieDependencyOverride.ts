@@ -5,15 +5,15 @@ import {createRequire} from "module";
 import util from "util";
 import {PackageCommandResult, PackageCommandRunning, withLocalPokieInstall} from "@fromstan/pokie-core";
 
-export const REPO_ROOT = path.resolve(__dirname, "../../../pokie-core");
+export const CORE_ROOT = path.dirname(require.resolve("@fromstan/pokie-core/package.json"));
 
 // Shared by every test that runs a real, uninjected PackageCommandRunning ("npm install" for real) against a
 // package this repo's own tooling just scaffolded/generated -- e.g. tests/cli/InitCommandWorkflow.integration.test.ts
 // (a hand-editable scaffold). Real `npm install` calls are slow and, without this override, would also reach the public
-// registry for "pokie" itself, "typescript", and every one of this checkout's own transitive dependencies
+// registry for "pokie" itself, "typescript", and every one of this installed package's own transitive dependencies
 // (including nested dependencies of packages such as "@xlvane/exceljs") -- exactly the
-// kind of fetch a network-restricted CI sandbox can't complete. Redirecting all of them to this checkout's own
-// already-installed copies via `file:` (direct deps) and `overrides` (the full transitive closure, which a
+// kind of fetch a network-restricted CI sandbox can't complete. Redirecting all of them to this installed package's
+// already-resolved copies via `file:` (direct deps) and `overrides` (the full transitive closure, which a
 // scaffolded/generated package never declares directly) means "npm install" here never needs the registry at
 // all. "pokie" itself is never rewritten here -- that's production's own job (withLocalPokieInstall, the same
 // mechanism BlueprintProjectPreparer's real materialize() calls go through), so exercising it here proves
@@ -29,7 +29,7 @@ function resolvePackageJson(name: string, resolver: NodeRequire): string {
         try {
             current = resolver.resolve(name);
         } catch {
-            current = path.join(REPO_ROOT, "node_modules", name);
+            current = path.join(__dirname, "../../../node_modules", name);
         }
         let directory = fs.existsSync(current) && fs.statSync(current).isDirectory() ? current : path.dirname(current);
         for (;;) {
@@ -48,7 +48,7 @@ function resolvePackageJson(name: string, resolver: NodeRequire): string {
 
 export function collectTransitiveDependencies(rootNames: string[]): Map<string, string> {
     const collected = new Map<string, string>();
-    const rootRequire = createRequire(path.join(REPO_ROOT, "package.json"));
+    const rootRequire = createRequire(path.join(CORE_ROOT, "package.json"));
     const queue = rootNames.map((name) => ({name, resolver: rootRequire}));
     while (queue.length > 0) {
         const {name, resolver} = queue.shift()!;
@@ -93,7 +93,7 @@ export function localPokieDependencyRunner(realRunCommand: PackageCommandRunning
     // calls) -- composed here, rather than reimplemented, so this offline test override only ever adds what
     // it uniquely needs (typescript and the rest of this checkout's own transitive closure), never diverging
     // from what production actually does for "pokie" itself.
-    const withLocalPokie = withLocalPokieInstall(REPO_ROOT, realRunCommand);
+    const withLocalPokie = withLocalPokieInstall(CORE_ROOT, realRunCommand);
     return (command: string, args: string[], cwd: string): Promise<PackageCommandResult> => {
         if (args[0] === "install") {
             const packageJsonPath = path.join(cwd, "package.json");
@@ -102,11 +102,11 @@ export function localPokieDependencyRunner(realRunCommand: PackageCommandRunning
                 devDependencies?: Record<string, string>;
                 overrides?: Record<string, string>;
             };
-            const repoPackageJson = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, "package.json"), "utf-8")) as {
+            const repoPackageJson = JSON.parse(fs.readFileSync(path.join(CORE_ROOT, "package.json"), "utf-8")) as {
                 dependencies?: Record<string, string>;
             };
             const localFileSpec = (packagePath: string): string => `file:${packagePath}`;
-            packageJson.devDependencies = {...packageJson.devDependencies, typescript: localFileSpec(path.join(REPO_ROOT, "node_modules", "typescript"))};
+            packageJson.devDependencies = {...packageJson.devDependencies, typescript: localFileSpec(path.dirname(require.resolve("typescript/package.json")))};
             const transitiveDependencies = collectTransitiveDependencies(Object.keys(repoPackageJson.dependencies ?? {}));
             const overrideNames: Array<{name: string; packagePath: string}> = [];
             for (const [name, packagePath] of transitiveDependencies) {

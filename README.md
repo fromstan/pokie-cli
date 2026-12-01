@@ -16,12 +16,8 @@ npm test
 npm run build
 ```
 
-During local package development, link the sibling checkouts so the CLI exercises uncommitted core and
-Studio code:
-
-```bash
-npm install ../pokie-core ../pokie-studio
-```
+Tests and builds run against the exact published `@fromstan/pokie-core` and
+`@fromstan/pokie-studio` versions declared in `package.json`. No sibling checkout is required.
 
 ## Usage
 

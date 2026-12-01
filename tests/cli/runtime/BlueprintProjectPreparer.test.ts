@@ -28,6 +28,7 @@ import {
     runPackageCommand,
     withLinkedLocalPokieRuntime,
 } from "@fromstan/pokie-core";
+import {CORE_ROOT} from "../../testUtils/offlinePokieDependencyOverride.js";
 
 type RecordedCommand = {command: string; args: string[]; cwd: string};
 
@@ -216,7 +217,7 @@ describe("BlueprintProjectPreparer", () => {
             undefined,
             undefined,
             undefined,
-            withLinkedLocalPokieRuntime(path.join(__dirname, "..", "..", ".."), base),
+            withLinkedLocalPokieRuntime(CORE_ROOT, base),
             undefined,
             cacheRoot,
         );
@@ -225,7 +226,7 @@ describe("BlueprintProjectPreparer", () => {
         const result = await preparer.prepare(blueprintProjectOf(blueprintPath));
 
         expect(fs.realpathSync(path.join(result.runtimePath, "node_modules", "@fromstan", "pokie-core"))).toBe(
-            fs.realpathSync(path.join(__dirname, "..", "..", "..")),
+            fs.realpathSync(CORE_ROOT),
         );
         expect(base.calls).toEqual([]);
     });

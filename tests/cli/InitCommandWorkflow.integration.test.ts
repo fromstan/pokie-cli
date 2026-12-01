@@ -14,23 +14,12 @@ import {InitCommand} from "../../cli/commands/InitCommand.js";
 
 import {ReportCommand} from "../../cli/commands/ReportCommand.js";
 import {SimCommand} from "../../cli/commands/SimCommand.js";
-import {localPokieDependencyRunner, REPO_ROOT} from "../testUtils/offlinePokieDependencyOverride.js";
-import {ensureCompiledTestOutput} from "../testUtils/ensureCompiledTestOutput.js";
-
-const COMPILED_ESM_ENTRY = path.join(REPO_ROOT, "dist", "esm", "index.js");
-const COMPILED_ESM_WORKER_ENTRY = path.join(REPO_ROOT, "dist", "esm", "simulation", "parallel", "internal", "simulationWorkerEntry.js");
-
+import {CORE_ROOT, localPokieDependencyRunner} from "../testUtils/offlinePokieDependencyOverride.js";
 beforeAll(() => {
-    // The scaffold compiles against installed public declarations, not Jest's source aliases.
-    // Existing dist entries can belong to an earlier candidate with a different public API.
-    ensureCompiledTestOutput({
-        repositoryRoot: REPO_ROOT,
-        outputPaths: [COMPILED_ESM_ENTRY, COMPILED_ESM_WORKER_ENTRY],
-        lockName: "compiled-runtime",
-        command: ["npm", "run", "build-test-runtime"],
-        forceRebuild: true,
-    });
-}, 300000);
+    // Tests run against the installed @fromstan/pokie-core package, never a sibling source checkout.
+    expect(fs.existsSync(path.join(CORE_ROOT, "dist", "esm", "index.js"))).toBe(true);
+    expect(fs.existsSync(path.join(CORE_ROOT, "dist", "esm", "simulation", "parallel", "internal", "simulationWorkerEntry.js"))).toBe(true);
+});
 
 // End-to-end proof that "pokie init [directory]" -- the in-place, non-interactive package workflow --
 // really does produce an immediately usable package with a real "npm install"/"npm run build", not
@@ -177,7 +166,7 @@ describe("CLI workflow (integration): pokie init (in-place, non-interactive) pro
 // Proves "pokie init" resolves its own scaffolded "pokie" dependency through the exact same production
 // mechanism Blueprint materialization uses (withLocalPokieInstall -- see registerCliCommands.ts's own
 // InitCommand wiring) against a *real* npm-managed installation source, not the dev-checkout-shaped
-// REPO_ROOT every other test in this file installs against via localPokieDependencyRunner(). A real `npm
+// CORE_ROOT every other test in this file installs against via localPokieDependencyRunner(). A real `npm
 // link` (never a hand-rolled symlink) is one of the concrete provenance shapes withLocalPokieDependency's
 // own doc comment lists a running POKIE installation can actually have on a real end user's machine
 // (dev checkout, npm-linked target, tarball-installed, ordinarily npm-installed) -- tests/packaging/
@@ -212,7 +201,7 @@ describe("CLI workflow (integration): pokie init resolves \"pokie\" through the 
             path.join(linkInstallDir, "package.json"),
             JSON.stringify({name: "pokie-init-link-consumer", version: "0.0.0", private: true}, null, 4),
         );
-        execFileSync("npm", ["link", REPO_ROOT], {
+        execFileSync("npm", ["link", CORE_ROOT], {
             cwd: linkInstallDir,
             encoding: "utf-8",
             env: {...process.env, "npm_config_prefix": linkNpmPrefix},
