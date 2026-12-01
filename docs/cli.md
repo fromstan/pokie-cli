@@ -1770,8 +1770,8 @@ The scaffold starts from a small balanced five-line demo (mid-90s RTP), not a pr
 before treating its math as final. Its starter reels are literal and deterministic, and `src/index.ts` exposes a
 version-1 `getModelDescriptor()`/`getConfigHash()` for that effective model, so Studio can show its layout,
 symbols and reels (read-only) and package → Blueprint extraction has a complete source instead of treating it as
-an opaque legacy package. While `@fromstan/pokie-core 2.0.0` is unpublished, a bare `npm ci` in a fresh
-copy needs a published version or another `pokie init`; `package.json` itself keeps a portable version range.
+an opaque legacy package. `package.json` keeps a portable version range, so a fresh copy can run a
+normal `npm install` against the registry; the local link is only used during `pokie init` itself.
 
 ```
 npm i -g @fromstan/pokie-cli

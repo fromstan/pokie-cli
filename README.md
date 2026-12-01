@@ -9,17 +9,19 @@ pokie --help
 
 ## Development
 
-During the migration, link the sibling core and Studio checkouts once:
-
 ```bash
-npm install ../pokie-core ../pokie-studio
+npm install
 npm run typecheck
 npm test
 npm run build
 ```
 
-After `@fromstan/pokie-core@2.0.0` and `@fromstan/pokie-studio@2.0.0` are published, a plain
-`npm install` works.
+During local package development, link the sibling checkouts so the CLI exercises uncommitted core and
+Studio code:
+
+```bash
+npm install ../pokie-core ../pokie-studio
+```
 
 ## Usage
 

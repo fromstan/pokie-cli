@@ -261,7 +261,6 @@ export class InitCommand implements CliCommandHandling {
                 console.log(`Or, to prepare it manually against this POKIE installation:`);
                 console.log(`  npm install ${quoteShellArgument(this.pokiePackageRoot)}`);
                 console.log(`  npm run build`);
-                console.log(`Note: @fromstan/pokie-core is not published at a matching version yet; a bare "npm install" against the registry will fail until it is.`);
             } else {
                 console.log(`Or run "npm install" then "npm run build" in "${projectRoot}" once its @fromstan/pokie-core dependency is resolvable.`);
             }
@@ -358,6 +357,5 @@ export class InitCommand implements CliCommandHandling {
         console.log(`  npx --no-install pokie sim ${quotedProjectRoot} --rounds 10000 --seed demo --out sim.json`);
         console.log(`  npx --no-install pokie dev ${quotedProjectRoot}`);
         console.log(`  npm start`);
-        console.log(`\nNote: while @fromstan/pokie-core 2.0.0 is unpublished, a bare "npm install" or "npm ci" in a fresh copy needs a published 2.0.0, a local tarball, or another "pokie init" run; the package.json itself stays portable.`);
     }
 }

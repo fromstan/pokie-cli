@@ -266,7 +266,6 @@ describe("InitCommand", () => {
             expect(exitCode).toBe(0);
             const printed = logSpy.mock.calls.map((call) => call[0]).join("\n");
             expect(printed).toContain("npm install '/opt/pokie checkout'");
-            expect(printed).toContain("not published at a matching version yet");
         });
     });
 
