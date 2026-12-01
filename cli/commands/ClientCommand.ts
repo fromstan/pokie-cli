@@ -8,6 +8,7 @@ import {
 import {CliCommandHandling} from "../CliCommandHandling.js";
 import {openBrowser} from "../openBrowser.js";
 import {createCommanderCliCommand, isCommanderHelpDisplay, translateCommanderError} from "./internal/CommanderCliAdapter.js";
+import {formatHttpHost, formatHttpUrl} from "./internal/formatHttpUrl.js";
 import {parseNonEmptyHostOption} from "./internal/parseNonEmptyHostOption.js";
 import {MAX_PORT_NUMBER, parsePortNumber} from "./internal/parsePortNumber.js";
 
@@ -88,7 +89,7 @@ export class ClientCommand implements CliCommandHandling {
         const server = this.createServer(this.clientRoot, {
             host: resultRef.host,
             port: resultRef.port,
-            apiAddress: {host: resolvedApiHost, port: resolvedApiPort},
+            apiAddress: {host: formatHttpHost(resolvedApiHost), port: resolvedApiPort},
         });
         let address;
         try {
@@ -97,9 +98,10 @@ export class ClientCommand implements CliCommandHandling {
             throw describeLocalServerStartError(error, "POKIE client UI", "--port");
         }
 
-        console.log(`POKIE client UI listening on http://${address.host}:${address.port}`);
+        const clientUrl = formatHttpUrl(address.host, address.port);
+        console.log(`POKIE client UI listening on ${clientUrl}`);
         console.log(
-            `Talking to a pokie serve API expected at http://${resolvedApiHost}:${resolvedApiPort} — start it separately ` +
+            `Talking to a pokie serve API expected at ${formatHttpUrl(resolvedApiHost, resolvedApiPort)} — start it separately ` +
                 '(e.g. "pokie serve") or use "pokie dev" to run both together.',
         );
         console.log("This browser UI is a local/dev reference workflow, not a casino backend or RGS.");
@@ -109,7 +111,7 @@ export class ClientCommand implements CliCommandHandling {
         // "pokie serve" + "pokie client" workflow would otherwise leave the user to open by hand, so
         // the client-only path never falls behind pokie dev's own "opens a browser" behavior.
         if (!resultRef.noOpen) {
-            this.openBrowserImpl(`http://${address.host}:${address.port}`);
+            this.openBrowserImpl(clientUrl);
         }
     }
 

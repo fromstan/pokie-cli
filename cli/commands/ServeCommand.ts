@@ -27,6 +27,7 @@ import {CliCommandHandling} from "../CliCommandHandling.js";
 import {createCommanderCliCommand, isCommanderHelpDisplay, translateCommanderError} from "./internal/CommanderCliAdapter.js";
 
 import {assertDeclaredOutcomeLibraryMode} from "./internal/assertDeclaredOutcomeLibraryMode.js";
+import {formatHttpUrl} from "./internal/formatHttpUrl.js";
 import {parseNonEmptyHostOption} from "./internal/parseNonEmptyHostOption.js";
 import {MAX_PORT_NUMBER, parsePortNumber} from "./internal/parsePortNumber.js";
 
@@ -135,7 +136,7 @@ export class ServeCommand implements CliCommandHandling {
             throw describeLocalServerStartError(error, "POKIE dev server", "--port");
         }
 
-        console.log(`POKIE dev server listening on http://${address.host}:${address.port}`);
+        console.log(`POKIE dev server listening on ${formatHttpUrl(address.host, address.port)}`);
         console.log("This is a local/dev reference server for a single game package — not a casino backend or RGS.");
     }
 
@@ -215,7 +216,7 @@ export class ServeCommand implements CliCommandHandling {
             throw describeLocalServerStartError(error, "POKIE outcome-source dev server", "--port");
         }
 
-        console.log(`POKIE outcome-source dev server listening on http://${address.host}:${address.port}`);
+        console.log(`POKIE outcome-source dev server listening on ${formatHttpUrl(address.host, address.port)}`);
         console.log("Serving draws from a native outcome library — not a casino backend or RGS.");
     }
 

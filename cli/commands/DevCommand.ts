@@ -25,6 +25,7 @@ import {CliCommandHandling} from "../CliCommandHandling.js";
 import {openBrowser} from "../openBrowser.js";
 import {waitForHealth} from "../waitForHealth.js";
 import {createCommanderCliCommand, isCommanderHelpDisplay, translateCommanderError} from "./internal/CommanderCliAdapter.js";
+import {formatHttpHost, formatHttpUrl} from "./internal/formatHttpUrl.js";
 import {parseNonEmptyHostOption} from "./internal/parseNonEmptyHostOption.js";
 import {MAX_PORT_NUMBER, parsePortNumber} from "./internal/parsePortNumber.js";
 
@@ -168,7 +169,7 @@ export class DevCommand implements CliCommandHandling {
             const clientServer = this.createClientServer(this.clientRoot, {
                 host: options.clientHost,
                 port: options.clientPort,
-                apiAddress,
+                apiAddress: {...apiAddress, host: formatHttpHost(apiAddress.host)},
             });
             let clientAddress;
             try {
@@ -178,14 +179,16 @@ export class DevCommand implements CliCommandHandling {
             }
             startedServers.push(clientServer);
 
-            await this.waitForHealthImpl(`http://${apiAddress.host}:${apiAddress.port}/health`);
+            await this.waitForHealthImpl(`${formatHttpUrl(apiAddress.host, apiAddress.port)}/health`);
 
-            console.log(`POKIE dev server listening on http://${apiAddress.host}:${apiAddress.port}`);
-            console.log(`POKIE client UI listening on http://${clientAddress.host}:${clientAddress.port}`);
+            const apiUrl = formatHttpUrl(apiAddress.host, apiAddress.port);
+            const clientUrl = formatHttpUrl(clientAddress.host, clientAddress.port);
+            console.log(`POKIE dev server listening on ${apiUrl}`);
+            console.log(`POKIE client UI listening on ${clientUrl}`);
             console.log("This is a local/dev reference setup for a single game package — not a casino backend or RGS.");
 
             if (!options.noOpen) {
-                this.openBrowserImpl(`http://${clientAddress.host}:${clientAddress.port}`);
+                this.openBrowserImpl(clientUrl);
             }
 
             // Once both listeners are live, their process-shutdown handler owns the package

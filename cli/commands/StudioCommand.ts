@@ -22,6 +22,7 @@ import {
     StudioGameRuntimeCache,
 } from "@fromstan/pokie-studio";
 import {createCommanderCliCommand, isCommanderHelpDisplay, translateCommanderError} from "./internal/CommanderCliAdapter.js";
+import {formatHttpUrl} from "./internal/formatHttpUrl.js";
 import {parseNonEmptyHostOption} from "./internal/parseNonEmptyHostOption.js";
 import {MAX_PORT_NUMBER, parsePortNumber} from "./internal/parsePortNumber.js";
 
@@ -147,11 +148,12 @@ export class StudioCommand implements CliCommandHandling {
             throw describeLocalServerStartError(error, "POKIE Studio", "--port");
         });
 
-        console.log(`POKIE Studio listening on http://${address.host}:${address.port}`);
+        const studioUrl = formatHttpUrl(address.host, address.port);
+        console.log(`POKIE Studio listening on ${studioUrl}`);
         console.log("Keep this terminal window open while you use Studio. Closing it stops the local server.");
 
         if (!options.noOpen) {
-            this.openBrowserImpl(`http://${address.host}:${address.port}`);
+            this.openBrowserImpl(studioUrl);
         }
 
         this.registerShutdown(server);
