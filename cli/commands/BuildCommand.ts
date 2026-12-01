@@ -37,6 +37,7 @@ import {StakeEngineCommand} from "./StakeEngineCommand.js";
 import {ParCommand} from "./ParCommand.js";
 import {CliCommandHandling} from "../CliCommandHandling.js";
 import {createCommanderCliCommand, isCommanderHelpDisplay, translateCommanderError} from "./internal/CommanderCliAdapter.js";
+import {isValidNpmPackageName, isValidSemver} from "./internal/packageMetadataValidation.js";
 import {parseNonEmptyPathOption} from "./internal/parseNonEmptyPathOption.js";
 import {quoteShellArgument} from "./internal/quoteShellArgument.js";
 
@@ -63,6 +64,27 @@ const PROJECT_HINT =
 // file extension, every other target's default is just a bare directory name.
 const PAR_WORKBOOK_DEFAULT_EXTENSION = ".xlsx";
 const WASM_DEFAULT_EXTENSION = ".wasm";
+
+function describeTsPackageMetadataProblem(blueprint: GameBlueprint, projectRoot: string): string | undefined {
+    // Empty/non-string fields are the canonical validator's own, more precise diagnostics; only add the
+    // npm-specific restriction once the blueprint has something that would otherwise be a package value.
+    if (typeof blueprint.info.id !== "string" || typeof blueprint.info.version !== "string") return undefined;
+    if (blueprint.info.id.trim().length === 0 || blueprint.info.version.trim().length === 0) return undefined;
+
+    if (!isValidNpmPackageName(blueprint.info.id)) {
+        return (
+            `Blueprint "${projectRoot}" cannot produce a TypeScript package: "info.id" ${JSON.stringify(blueprint.info.id)} ` +
+            'is not a valid npm package name. Use lowercase letters, digits, hyphens, dots or underscores (for example "my-game").'
+        );
+    }
+    if (!isValidSemver(blueprint.info.version)) {
+        return (
+            `Blueprint "${projectRoot}" cannot produce a TypeScript package: "info.version" ${JSON.stringify(blueprint.info.version)} ` +
+            'is not valid semver. Use "MAJOR.MINOR.PATCH", optionally with a prerelease/build suffix (for example "1.2.3-beta.1").'
+        );
+    }
+    return undefined;
+}
 
 type PokieProjectForBuild = Pick<PokieProject, "type" | "rootPath">;
 type ScopeGeneratorSummary = {
@@ -402,6 +424,15 @@ export class BuildCommand implements CliCommandHandling {
         portable = false,
         details = false,
     ): Promise<number> {
+        if (project.type === "blueprint") {
+            const metadataBlueprint = this.loadBlueprint(project.rootPath) as GameBlueprint;
+            const metadataProblem = describeTsPackageMetadataProblem(metadataBlueprint, project.rootPath);
+            if (metadataProblem !== undefined) {
+                console.error(metadataProblem);
+                return 1;
+            }
+        }
+
         if (dryRun) {
             const blueprint = this.loadBlueprint(project.rootPath);
             const issues = this.validator.validate(blueprint);

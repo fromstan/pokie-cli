@@ -19,6 +19,7 @@ import {
 } from "@fromstan/pokie-core";
 import {CliCommandHandling} from "../CliCommandHandling.js";
 import {createCommanderCliCommand, isCommanderHelpDisplay, translateCommanderError} from "./internal/CommanderCliAdapter.js";
+import {isValidNpmPackageName, isValidSemver} from "./internal/packageMetadataValidation.js";
 import {quoteShellArgument} from "./internal/quoteShellArgument.js";
 
 const USAGE =
@@ -80,11 +81,7 @@ function isCompatiblePokiePackage(pkg: PackageJsonLike): boolean {
 // `npm publish` rejects -- while "pokie init" still reports it as prepared and verified. Validate them
 // before any filesystem work, and point at the exact accepted shape instead of silently rewriting what
 // the user typed.
-const NPM_PACKAGE_NAME = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
-const NPM_PACKAGE_NAME_MAX_LENGTH = 214;
-// The semver.org 2.0.0 grammar: MAJOR.MINOR.PATCH with optional prerelease and build identifiers.
-const SEMVER =
-    /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+
 
 // GamePackageMerger parses package.json itself, so a malformed or non-object file used to surface as
 // a bare SyntaxError or "Cannot read properties of null (reading 'name')" with no file name and no
@@ -147,7 +144,7 @@ function describeExistingPackageJsonProblem(projectRoot: string): string | undef
 function validateOverrideValues(parsed: ParsedInitArgs): string | undefined {
     const packageName = parsed.packageName?.trim();
     if (packageName !== undefined && packageName.length > 0) {
-        if (packageName.length > NPM_PACKAGE_NAME_MAX_LENGTH || !NPM_PACKAGE_NAME.test(packageName)) {
+        if (!isValidNpmPackageName(packageName)) {
             return (
                 `--package-name ${JSON.stringify(packageName)} is not a valid npm package name. Use lowercase letters, ` +
                 `digits, hyphens, dots or underscores -- optionally as "@scope/name" -- without spaces or uppercase. ${USAGE}`
@@ -156,7 +153,7 @@ function validateOverrideValues(parsed: ParsedInitArgs): string | undefined {
     }
 
     const version = parsed.version?.trim();
-    if (version !== undefined && version.length > 0 && !SEMVER.test(version)) {
+    if (version !== undefined && version.length > 0 && !isValidSemver(version)) {
         return (
             `--version ${JSON.stringify(version)} is not a valid semantic version. Use "MAJOR.MINOR.PATCH", optionally ` +
             `with a prerelease/build suffix (for example "1.2.3-beta.1"). ${USAGE}`

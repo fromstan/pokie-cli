@@ -915,7 +915,9 @@ still hash differently.
 ### Validation
 
 Every field above is checked before anything is generated: `info.id`/`name`/`version` must be non-empty
-strings; `reels`/`rows` must be positive integers; `symbols` must be a non-empty array of unique non-empty
+strings. A `tsPackage` build additionally requires `info.id` to be a valid npm package name (lowercase letters,
+digits, `.`, `_`, `-`, optionally `@scope/name`) and `info.version` to be valid semver, because both become
+`package.json` fields; other targets do not impose that npm-specific restriction. `reels`/`rows` must be positive integers; `symbols` must be a non-empty array of unique non-empty
 strings; `wilds`/`scatters` must be arrays of unique symbol ids with no overlap between the two; `wilds`/`scatters`/
 `paytable` keys/`reelStrips` symbols/`reelStripGeneration` symbols/`symbolWeights` keys must all reference symbols
 actually listed in `symbols`; `paytable` match-counts must be integers in `2..reels` for line/ways symbols,
