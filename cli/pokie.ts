@@ -6,13 +6,11 @@ import {fileURLToPath} from "url";
 import {dispatch} from "./dispatch.js";
 import {registerCliCommands} from "./registerCliCommands.js";
 
-// This compiled file always lives at "<pokiePackageRoot>/dist/cli/pokie.js", regardless of how the
-// running POKIE installation actually got onto disk -- a dev checkout, an npm-linked target (Node's own
-// module loader resolves a symlinked entry to its real, target-side path before import.meta.url is ever
-// read), a tarball install, or an ordinary registry install all share that same two-levels-up shape. That
-// makes this the one safe place every materialization call site (below, and StudioCommand's own) gets
-// both the running version and the running installation's own root from -- see readOwnPackageRoot()'s
-// own doc comment for what the latter is for.
+// This compiled file always lives at "<cliPackageRoot>/dist/cli/pokie.js", regardless of how the
+// running CLI actually got onto disk -- a dev checkout, an npm-linked target (Node's own module loader
+// resolves a symlinked entry to its real, target-side path before import.meta.url is ever read), a
+// tarball install, or an ordinary registry install all share that same two-levels-up shape. That makes
+// this the one safe place for the CLI's own version and compiled client assets.
 function ownPackageDir(): string {
     return path.dirname(fileURLToPath(import.meta.url));
 }
@@ -23,13 +21,15 @@ function readOwnVersion(): string {
     return pkg.version;
 }
 
-// The running POKIE installation's own root directory -- passed into every
+// The running core installation's root directory -- passed into every
 // createPreparingRuntimePackageResolver() call (and StudioCommand) as `pokiePackageRoot`, so a
-// materialized Blueprint's own "npm install" can resolve "@fromstan/pokie-core" against this exact installation (via
-// withLocalPokieInstall) instead of a registry. See this file's own ownPackageDir() doc comment for why
-// the same "two levels up from this compiled file" computation is correct across every install mechanism.
+// materialized Blueprint's own "npm install" can resolve "@fromstan/pokie-core" against this exact
+// installation (via withLocalPokieInstall) instead of a registry. The core package is a dependency of
+// this CLI, not the CLI checkout itself, so resolve it through Node rather than assuming a sibling
+// directory layout.
 function readOwnPackageRoot(): string {
-    return path.join(ownPackageDir(), "../..");
+    const require = createRequire(import.meta.url);
+    return path.dirname(require.resolve("@fromstan/pokie-core/package.json"));
 }
 
 // Where the compiled cli/client assets live relative to this compiled file (dist/cli/pokie.js) —
