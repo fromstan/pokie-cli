@@ -296,6 +296,17 @@ export class InitCommand implements CliCommandHandling {
             return 1;
         }
 
+        try {
+            if (fs.lstatSync(projectRoot).isSymbolicLink() && !fs.existsSync(projectRoot)) {
+                console.error(`"${projectRoot}" is a symbolic link to a missing target. Create the target or choose another directory.`);
+                return 1;
+            }
+        } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+                throw error;
+            }
+        }
+
         const overrideProblem = validateOverrideValues(parsed);
         if (overrideProblem !== undefined) {
             console.error(overrideProblem);

@@ -307,6 +307,21 @@ describe("InitCommand", () => {
             expect(defaultDirectoryNeedsConfirmation(doesNotExist)).toBe(false);
         });
 
+        it("rejects a broken symlink target with a clear message", async () => {
+            const root = fs.mkdtempSync(path.join(os.tmpdir(), "pokie-init-broken-link-"));
+            const link = path.join(root, "project");
+            fs.symlinkSync(path.join(root, "missing"), link);
+            const {command, merger} = createCommand();
+
+            try {
+                expect(await command.run([link, "--yes"])).toBe(1);
+                expect(merger.calledWith).toBeUndefined();
+                expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("symbolic link to a missing target"));
+            } finally {
+                fs.rmSync(root, {recursive: true, force: true});
+            }
+        });
+
         it("rejects a file passed as the target directory without attempting a merge", async () => {
             const filePath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "pokie-init-target-file-")), "not-a-directory");
             fs.writeFileSync(filePath, "existing file\n");
