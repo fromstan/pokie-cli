@@ -3,11 +3,7 @@ import path from "node:path";
 import {execFileSync, spawnSync} from "node:child_process";
 import ts from "typescript";
 import {linkFixtureRuntime} from "../cli/fixtures/ensureFixturesCanRequirePokie.js";
-import {buildPackageJsonPatch} from "@fromstan/pokie-core";
-import {GamePackageMerger} from "../../cli/scaffold/GamePackageMerger.js";
-import {GamePackageGenerator} from "@fromstan/pokie-core";
-import {renderBuiltGameModule} from "@fromstan/pokie-core";
-import {renderEntryModule} from "../../cli/scaffold/renderEntryModule.js";
+import {buildPackageJsonPatch, GamePackageGenerator, GamePackageMerger, renderBuiltGameModule, renderEntryModule} from "@fromstan/pokie-core";
 import {inspectRuntimeGraph, runtimeEdges} from "./helpers/runtimeGraph.js";
 import {PACKAGE_EXTRACTION_TEST_TIMEOUT} from "./fixtures/PackageExtractionFixture.js";
 

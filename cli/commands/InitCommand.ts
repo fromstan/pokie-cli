@@ -7,17 +7,17 @@ import {
     PokieGamePackageValidating,
     PokieGamePackageValidator,
     RuntimePreparationCancelledError,
+    GamePackageMergeOverrides,
+    GamePackageMerger,
+    GamePackageMerging,
     GamePackagePreparationError,
     GamePackagePreparationPhase,
     extractNpmStderr,
     PackageCommandRunning,
     runPackageCommand,
+    ScaffoldResult,
 } from "@fromstan/pokie-core";
 import {CliCommandHandling} from "../CliCommandHandling.js";
-
-import {GamePackageMergeOverrides, GamePackageMerging} from "../scaffold/GamePackageMerging.js";
-import {GamePackageMerger} from "../scaffold/GamePackageMerger.js";
-import {ScaffoldResult} from "../scaffold/ScaffoldResult.js";
 import {createCommanderCliCommand, isCommanderHelpDisplay, translateCommanderError} from "./internal/CommanderCliAdapter.js";
 import {quoteShellArgument} from "./internal/quoteShellArgument.js";
 

@@ -1,14 +1,14 @@
 import {
     ScreenProjection,
     SlotGameNameGenerator,
+    createStarterGameBlueprint,
+    deriveManifestDefaults,
     estimateFreeGamesRetriggerRisk,
     type GameBlueprint,
     type GameBlueprintInfo,
     type GameBlueprintMechanics,
     type SlotGameNameGenerating,
 } from "@fromstan/pokie-core";
-import {createStarterGameBlueprint} from "../build/createStarterGameBlueprint.js";
-import {deriveManifestDefaults} from "../scaffold/deriveManifestDefaults.js";
 import type {GameBlueprintWizarding, GameBlueprintWizardOptions} from "./GameBlueprintWizarding.js";
 import type {PromptAdapting} from "./PromptAdapting.js";
 import type {WizardResult} from "./WizardResult.js";

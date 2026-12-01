@@ -1,9 +1,7 @@
 import fs from "fs";
 import os from "os";
 import path from "path";
-import {renderEntryModule} from "../../cli/scaffold/renderEntryModule.js";
-import {GamePackageMerger} from "../../cli/scaffold/GamePackageMerger.js";
-import {renderTsconfig} from "@fromstan/pokie-core";
+import {GamePackageMerger, renderEntryModule, renderTsconfig} from "@fromstan/pokie-core";
 
 const manifest = {id: "esm-slot", name: "ESM Slot", version: "0.1.0"};
 

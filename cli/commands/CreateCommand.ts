@@ -3,8 +3,13 @@ import fs from "fs";
 import {
     AggregateSimulationRunner,
     analyzeBlueprintMath,
+    applyBlueprintNameOverride,
+    buildRandomReelStripGeneration,
+    createBlankGameBlueprint,
+    createStarterGameBlueprint,
     createAuthoredPokieGame,
     DEFAULT_BLUEPRINT_MATH_OUTCOME_CAP,
+    deriveManifestDefaults,
     GameBlueprint,
     GameBlueprintValidating,
     GameBlueprintValidator,
@@ -16,12 +21,7 @@ import {
     writeReelStrips,
     type PokieGame,
 } from "@fromstan/pokie-core";
-import {applyBlueprintNameOverride} from "../build/applyBlueprintNameOverride.js";
-import {buildRandomReelStripGeneration} from "../build/buildRandomReelStripGeneration.js";
-import {createBlankGameBlueprint} from "../build/createBlankGameBlueprint.js";
-import {createStarterGameBlueprint} from "../build/createStarterGameBlueprint.js";
 import {CliCommandHandling} from "../CliCommandHandling.js";
-import {deriveManifestDefaults} from "../scaffold/deriveManifestDefaults.js";
 import {GameBlueprintWizard} from "../wizard/GameBlueprintWizard.js";
 import {GameBlueprintWizarding} from "../wizard/GameBlueprintWizarding.js";
 import {PromptAdapting} from "../wizard/PromptAdapting.js";

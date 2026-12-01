@@ -4,16 +4,17 @@ import path from "path";
 import {
     PokieGamePackageValidating,
     PokieGamePackageValidationReport,
+    GamePackageMergeConflictError,
+    GamePackageMergeOverrides,
+    GamePackageMerger,
+    GamePackageMerging,
     GamePackagePreparationError,
     PackageCommandResult,
     PackageCommandRunning,
+    ScaffoldResult,
     withLocalPokieInstall,
 } from "@fromstan/pokie-core";
 import {defaultDirectoryNeedsConfirmation, InitCommand} from "../../../cli/commands/InitCommand.js";
-
-import {GamePackageMergeConflictError} from "../../../cli/scaffold/GamePackageMergeConflictError.js";
-import {GamePackageMergeOverrides, GamePackageMerging} from "../../../cli/scaffold/GamePackageMerging.js";
-import {ScaffoldResult} from "../../../cli/scaffold/ScaffoldResult.js";
 
 const manifest = {id: "sample-slot", name: "Sample Slot", version: "0.1.0"};
 const scaffoldResult: ScaffoldResult = {

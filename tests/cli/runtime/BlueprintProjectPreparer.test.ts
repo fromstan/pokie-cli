@@ -17,6 +17,7 @@ import {
     ValidationIssue,
     BlueprintPreparationError,
     BlueprintProjectPreparer,
+    createStarterGameBlueprint,
     createLocalRuntimeIdentity,
     createPreparingRuntimePackageResolver,
     RuntimePreparationCancelledError,
@@ -27,7 +28,6 @@ import {
     runPackageCommand,
     withLinkedLocalPokieRuntime,
 } from "@fromstan/pokie-core";
-import {createStarterGameBlueprint} from "../../../cli/build/createStarterGameBlueprint.js";
 
 type RecordedCommand = {command: string; args: string[]; cwd: string};
 

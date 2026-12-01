@@ -1,11 +1,10 @@
 import {weightedBlueprint} from "../../contracts/fixtures/WeightedWholeSequenceGame.js";
-import {OutcomeLibraryFolderModeIndex, OutcomeLibraryFolderWriter, PokieGamePackageValidating, PokieGamePackageValidationReport, PokieGamePackageValidator, resolvePokieGameDependencyRoots} from "@fromstan/pokie-core";
+import {createStarterGameBlueprint, OutcomeLibraryFolderModeIndex, OutcomeLibraryFolderWriter, PokieGamePackageValidating, PokieGamePackageValidationReport, PokieGamePackageValidator, resolvePokieGameDependencyRoots} from "@fromstan/pokie-core";
 import {createPackageExtractionTestEnvironment} from "../../contracts/fixtures/PackageExtractionFixture.js";
 import fs from "fs";
 import os from "os";
 import path from "path";
 import {ValidateCommand} from "../../../cli/commands/ValidateCommand.js";
-import {createStarterGameBlueprint} from "../../../cli/build/createStarterGameBlueprint.js";
 import {buildOutcomeLibraryFolderModeInput} from "../../weightedoutcome/folder/OutcomeLibraryFolderTestFixtures.js";
 import {createCanonicalWasmFixture} from "../../fixtures/wasm/createCanonicalWasmFixture.js";
 
