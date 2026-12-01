@@ -95,6 +95,19 @@ function describeExistingPackageJsonProblem(projectRoot: string): string | undef
         return undefined;
     }
 
+    let stats: fs.Stats;
+    try {
+        stats = fs.statSync(packageJsonPath);
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+            return undefined;
+        }
+        return `"${packageJsonPath}" could not be inspected: ${error instanceof Error ? error.message : String(error)}`;
+    }
+    if (!stats.isFile()) {
+        return `"${packageJsonPath}" is not a regular file. Replace it with a package.json file, then run "pokie init ${quoteShellArgument(projectRoot)}" again.`;
+    }
+
     let parsed: unknown;
     try {
         parsed = JSON.parse(fs.readFileSync(packageJsonPath, "utf-8"));
@@ -102,7 +115,7 @@ function describeExistingPackageJsonProblem(projectRoot: string): string | undef
         if (error instanceof SyntaxError) {
             return `"${packageJsonPath}" is not valid JSON: ${error.message}\nFix its JSON syntax, then run "pokie init ${quoteShellArgument(projectRoot)}" again.`;
         }
-        throw error;
+        return `"${packageJsonPath}" could not be read: ${error instanceof Error ? error.message : String(error)}\nFix it, then run "pokie init ${quoteShellArgument(projectRoot)}" again.`;
     }
 
     if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {

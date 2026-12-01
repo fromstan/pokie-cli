@@ -215,6 +215,22 @@ describe("InitCommand", () => {
             expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("is not valid JSON"));
         });
 
+        it("rejects a directory named package.json without trying to read it", async () => {
+            const directory = fs.mkdtempSync(path.join(os.tmpdir(), "pokie-init-pkg-dir-"));
+            fs.mkdirSync(path.join(directory, "package.json"));
+            const {command, merger} = createCommand();
+
+            try {
+                const exitCode = await command.run([directory, "--yes", "--no-prepare"]);
+
+                expect(exitCode).toBe(1);
+                expect(merger.calledWith).toBeUndefined();
+                expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("is not a regular file"));
+            } finally {
+                fs.rmSync(directory, {recursive: true, force: true});
+            }
+        });
+
         it.each(["null", "[]"])("rejects a non-object package.json (%s) before merging", async (contents) => {
             const directory = fs.mkdtempSync(path.join(os.tmpdir(), "pokie-init-shape-"));
             fs.writeFileSync(path.join(directory, "package.json"), contents);

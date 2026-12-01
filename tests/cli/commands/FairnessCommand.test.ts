@@ -57,6 +57,26 @@ describe("FairnessCommand --out diagnostics", () => {
         expect(writeFile).not.toHaveBeenCalled();
     });
 
+    it("replaces a symlink itself on --overwrite without mutating its target", async () => {
+        const seed = path.join(workDir, "server-seed.txt");
+        fs.writeFileSync(seed, "correct horse battery staple");
+        const target = path.join(workDir, "external.json");
+        fs.writeFileSync(target, "KEEP");
+        const out = path.join(workDir, "commitment.json");
+        fs.symlinkSync(target, out);
+        const log = jest.spyOn(console, "log").mockImplementation(() => undefined);
+
+        try {
+            await new FairnessCommand().run(["seed-commit", seed, "--out", out, "--overwrite"]);
+
+            expect(fs.readFileSync(target, "utf8")).toBe("KEEP");
+            expect(fs.lstatSync(out).isSymbolicLink()).toBe(false);
+            expect(JSON.parse(fs.readFileSync(out, "utf8"))).toHaveProperty("serverSeedHash");
+        } finally {
+            log.mockRestore();
+        }
+    });
+
     it("treats a dangling --out symlink as occupied and never writes its target", async () => {
         const seed = path.join(workDir, "server-seed.txt");
         fs.writeFileSync(seed, "correct horse battery staple");

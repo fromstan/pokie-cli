@@ -26,6 +26,7 @@ import {parseCanonicalNonNegativeInteger} from "./internal/parseCanonicalNonNega
 import {parseNonEmptyPathOption} from "./internal/parseNonEmptyPathOption.js";
 import {pathEntryExists} from "./internal/pathEntryExists.js";
 import {readJsonFileWithContext} from "./internal/readJsonFileWithContext.js";
+import {writeOutputFileAtomically} from "./internal/writeOutputFile.js";
 
 const VERIFY_USAGE = "Usage: pokie fairness verify <proof.json> --commitment <commitment.json> --source <folder>";
 const SEED_COMMIT_USAGE = "Usage: pokie fairness seed-commit <serverSeed.txt> [--out <file>] [--overwrite]";
@@ -88,7 +89,7 @@ export class FairnessCommand implements CliCommandHandling {
     private readonly computeCommitment: (input: FairnessCommitmentInput) => FairnessCommitment;
     private readonly readTextFile: (filePath: string) => string;
     private readonly fileExists: (filePath: string) => boolean;
-    private readonly writeFile: (filePath: string, contents: string) => void;
+    private readonly writeFile: (filePath: string, contents: string, exclusive?: boolean) => void;
 
     constructor(
         verifier: FairnessRoundProofVerifying = new FairnessRoundProofVerifier(),
@@ -99,7 +100,8 @@ export class FairnessCommand implements CliCommandHandling {
         computeCommitment: (input: FairnessCommitmentInput) => FairnessCommitment = computeFairnessCommitment,
         readTextFile: (filePath: string) => string = (filePath) => fs.readFileSync(filePath, "utf-8"),
         fileExists: (filePath: string) => boolean = (filePath) => pathEntryExists(filePath),
-        writeFile: (filePath: string, contents: string) => void = (filePath, contents) => fs.writeFileSync(filePath, contents, "utf-8"),
+        writeFile: (filePath: string, contents: string, exclusive?: boolean) => void = (filePath, contents, exclusive = false) =>
+            writeOutputFileAtomically(filePath, contents, exclusive),
     ) {
         this.verifier = verifier;
         this.loadJson = loadJson;
@@ -452,7 +454,14 @@ export class FairnessCommand implements CliCommandHandling {
             if (!overwrite && this.fileExists(out)) {
                 throw new Error(`"${out}" already exists. Rerun with --overwrite to replace it.`);
             }
-            this.writeFile(out, json);
+            try {
+                this.writeFile(out, json, !overwrite);
+            } catch (error) {
+                if ((error as NodeJS.ErrnoException).code === "EEXIST") {
+                    throw new Error(`"${out}" already exists. Rerun with --overwrite to replace it.`);
+                }
+                throw error;
+            }
         }
 
         console.log(json);
