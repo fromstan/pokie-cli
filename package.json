@@ -1,6 +1,6 @@
 {
     "name": "@fromstan/pokie-cli",
-    "version": "2.0.2",
+    "version": "2.0.3",
     "description": "POKIE command-line interface.",
     "type": "module",
     "bin": {
@@ -28,8 +28,8 @@
         "prepack": "npm run build"
     },
     "dependencies": {
-        "@fromstan/pokie-core": "2.0.2",
-        "@fromstan/pokie-studio": "2.0.2",
+        "@fromstan/pokie-core": "2.0.3",
+        "@fromstan/pokie-studio": "2.0.3",
         "commander": "^14.0.3"
     },
     "devDependencies": {
