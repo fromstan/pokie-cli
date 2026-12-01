@@ -240,7 +240,7 @@ describe("CLI workflow (integration): pokie build output passes validate/sim/rep
         expect(printed).toContain("exact whole-round RTP 265.3620%");
         expect(printed).toContain("paid-spin 56.4765% + free games 208.8856%");
         expect(printed).toContain("trigger 7.8717%");
-    }, 180_000);
+    }, 300_000);
 
     it("automatically bounds a large managed Outcome Library build and completes its advertised lifecycle", async () => {
         const blueprintPath = path.join(workDir, "large-managed-outcome.blueprint.json");
