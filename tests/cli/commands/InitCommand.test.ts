@@ -435,7 +435,8 @@ describe("InitCommand", () => {
             };
             const {command, validator} = createCommand(undefined, runCommand);
 
-            await expect(command.run(["some-dir", "--no-install"])).rejects.toMatchObject({phase: "build", message: expect.stringContaining("cancelled")});
+            expect(await command.run(["some-dir", "--no-install"])).toBe(1);
+            expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("Package preparation was cancelled"));
             expect(validator.calledWith).toBeUndefined();
             expect(logSpy.mock.calls.flat().join("\n")).not.toContain("prepared and verified");
             expect(await command.run(["some-dir", "--no-install"])).toBe(0);
@@ -451,7 +452,8 @@ describe("InitCommand", () => {
             };
             const {command} = createCommand(undefined, undefined, validator);
 
-            await expect(command.run(["some-dir"])).rejects.toThrow("Package preparation was cancelled.");
+            expect(await command.run(["some-dir"])).toBe(1);
+            expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("Package preparation was cancelled"));
             expect(logSpy.mock.calls.flat().join("\n")).not.toContain("prepared and verified");
         });
     });

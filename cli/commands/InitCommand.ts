@@ -430,6 +430,15 @@ export class InitCommand implements CliCommandHandling {
 
             this.printPrepared(scaffold, projectRoot);
             return 0;
+        } catch (error) {
+            if (controller.signal.aborted) {
+                console.error(
+                    `Package preparation was cancelled. The scaffold remains in "${projectRoot}"; ` +
+                        `rerun "pokie init ${quoteShellArgument(projectRoot)}" to continue.`,
+                );
+                return 1;
+            }
+            throw error;
         } finally {
             process.off("SIGINT", cancel);
             process.off("SIGTERM", cancel);
