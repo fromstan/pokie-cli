@@ -1,6 +1,6 @@
 {
     "name": "@fromstan/pokie-cli",
-    "version": "2.0.0",
+    "version": "2.0.1",
     "description": "POKIE command-line interface.",
     "type": "module",
     "bin": {
@@ -28,18 +28,18 @@
         "prepack": "npm run build"
     },
     "dependencies": {
-        "@fromstan/pokie-core": "2.0.0",
-        "@fromstan/pokie-studio": "2.0.0",
+        "@fromstan/pokie-core": "2.0.1",
+        "@fromstan/pokie-studio": "2.0.1",
         "commander": "^14.0.3"
     },
     "devDependencies": {
         "@types/jest": "^30.0.0",
         "@types/node": "^26.1.1",
+        "@xlvane/exceljs": "^1.3.4",
         "jest": "^30.5.2",
         "shx": "^0.4.0",
         "ts-jest": "^29.4.15",
-        "typescript": "^5.0.4",
-        "@xlvane/exceljs": "^1.3.4"
+        "typescript": "^5.0.4"
     },
     "publishConfig": {
         "access": "public"
