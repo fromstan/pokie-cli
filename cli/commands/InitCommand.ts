@@ -465,5 +465,9 @@ export class InitCommand implements CliCommandHandling {
         console.log(`  pokie sim ${quotedProjectRoot} --rounds 10000 --seed demo --out sim.json`);
         console.log(`  pokie dev ${quotedProjectRoot}`);
         console.log(`  npm start`);
+        console.log(
+            `\nIf "pokie" is not on PATH (for example when this command ran via npx), use the same commands as ` +
+                `"npx @fromstan/pokie-cli <command>".`,
+        );
     }
 }

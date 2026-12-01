@@ -132,6 +132,7 @@ describe("InitCommand", () => {
             // A plain "pokie" command is what the documented global-install flow puts on PATH; the
             // removed "npx --no-install pokie" required a local CLI dependency that init never adds.
             expect(printed).toContain("pokie validate");
+            expect(printed).toContain("npx @fromstan/pokie-cli <command>");
             expect(printed).not.toContain("npx --no-install");
         });
     });
