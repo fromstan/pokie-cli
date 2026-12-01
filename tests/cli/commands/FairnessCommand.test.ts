@@ -77,6 +77,15 @@ describe("FairnessCommand --out diagnostics", () => {
         }
     });
 
+    it("rejects a directory server seed file with a clear message", async () => {
+        const seed = path.join(workDir, "seed-directory");
+        fs.mkdirSync(seed);
+
+        await expect(new FairnessCommand().run(["seed-commit", seed])).rejects.toThrow(
+            `"${seed}": is not a regular file; provide a plain text file containing the server seed.`,
+        );
+    });
+
     it("treats a dangling --out symlink as occupied and never writes its target", async () => {
         const seed = path.join(workDir, "server-seed.txt");
         fs.writeFileSync(seed, "correct horse battery staple");

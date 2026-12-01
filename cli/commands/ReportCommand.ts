@@ -169,8 +169,9 @@ export class ReportCommand implements CliCommandHandling {
                 try {
                     selectedTemplate = loadCertificationPackTemplate(template);
                 } catch (error) {
+                    const detail = (error instanceof Error ? error.message : String(error)).replace(/\.\s*$/, "");
                     throw new Error(
-                        `Could not read the presentation template file "${template}": ${error instanceof Error ? error.message : String(error)}. ` +
+                        `Could not read the presentation template file "${template}": ${detail}. ` +
                             "Check that the file exists and contains a valid version 1 template JSON, then retry.",
                     );
                 }

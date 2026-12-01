@@ -482,6 +482,9 @@ export class FairnessCommand implements CliCommandHandling {
         try {
             return normalizeServerSeedFileContents(this.readTextFile(filePath));
         } catch (error) {
+            if ((error as NodeJS.ErrnoException | null)?.code === "EISDIR") {
+                throw new Error(`"${filePath}": is not a regular file; provide a plain text file containing the server seed.`);
+            }
             throw new Error(`"${filePath}": ${error instanceof Error ? error.message : String(error)}`);
         }
     }
