@@ -21,7 +21,7 @@ pokie --help
 Without a global install:
 
 ```bash
-npx --package @fromstan/pokie-cli pokie --help
+npx @fromstan/pokie-cli --help
 ```
 
 ## What it does
