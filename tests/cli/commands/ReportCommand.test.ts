@@ -671,6 +671,25 @@ describe("ReportCommand outcome-source project routing", () => {
         }
     });
 
+    it.each(["outcomeLibrary", "stakeAdapter"] as const)("refuses to replace an existing file inside a %s source", async type => {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), "report-source-guard-"));
+        const index = path.join(root, "index.json");
+        fs.writeFileSync(index, "{}");
+        const analyze = jest.fn();
+        const project = {...outcomeLibraryProject, rootPath: root, type, capabilities: PROJECT_TYPE_CAPABILITIES[type]};
+        const command = new ReportCommand(createStubReadFile({}), undefined, undefined, stubProjectResolver(project), {analyze});
+
+        try {
+            await expect(command.run([root, "--format", "html", "--out", index])).rejects.toThrow(
+                /because it would replace an existing file inside source/,
+            );
+            expect(analyze).not.toHaveBeenCalled();
+            expect(fs.readFileSync(index, "utf8")).toBe("{}");
+        } finally {
+            fs.rmSync(root, {recursive: true, force: true});
+        }
+    });
+
     it('renders a canonical-reader-backed exact analysis, with limitations, for a resolved "outcomeLibrary" project', async () => {
         const report: OutcomeSourceProjectReport = {
             rootPath: "/libraries/base",

@@ -27,6 +27,7 @@ import {
     SimulationReportBuilder,
     SimulationReportBuilding,
     SimulationReportSet,
+    isSimulationReportSet,
     SIM_OPERATION,
     SeededPokieWasmHost,
     loadPokieWasmFileRuntime,
@@ -45,7 +46,9 @@ import {writeOutputFileAtomically} from "./internal/writeOutputFile.js";
 
 import {assertDeclaredOutcomeLibraryMode} from "./internal/assertDeclaredOutcomeLibraryMode.js";
 import {assertDestinationIsAFile} from "./internal/assertDestinationIsAFile.js";
+import {canonicalPlannedPath} from "./internal/canonicalPlannedPath.js";
 import {isMissingPathError} from "./internal/isMissingPathError.js";
+import {isSimulationReport} from "./internal/isSimulationReport.js";
 
 type SimFormat = "summary" | "json";
 
@@ -333,11 +336,7 @@ export class SimCommand implements CliCommandHandling {
                 if (rawOptions.quiet && rawOptions.out === undefined) {
                     throw new Error(`--quiet requires --out <file> so the report is still available. ${USAGE}`);
                 }
-                if (rawOptions.out !== undefined) {
-                    // Refuse a folder before spending the simulation budget; the atomic writer would
-                    // otherwise only fail after the run with a raw staged-rename EISDIR message.
-                    assertDestinationIsAFile(rawOptions.out);
-                }
+                this.assertReportOutputAvailable(packageRoot, rawOptions.out);
                 this.quiet = rawOptions.quiet ?? false;
 
                 await this.execute({
@@ -627,6 +626,47 @@ export class SimCommand implements CliCommandHandling {
         }
         if (options.out) {
             this.printReportDestination(options.out, options.format === "json");
+        }
+    }
+
+    // A simulation report is a derived artifact, so re-running into the same report path is convenient.
+    // It must never, however, replace the game design/manifest it was computed from, or any other
+    // unrelated file a caller happened to name. Refuse a folder, the source file itself, and an
+    // existing destination that does not parse as a prior (single- or multi-mode) simulation report.
+    private assertReportOutputAvailable(sourceRoot: string, out: string | undefined): void {
+        if (out === undefined) return;
+        assertDestinationIsAFile(out);
+
+        const outputPath = canonicalPlannedPath(out);
+        if (fs.existsSync(sourceRoot) && fs.statSync(sourceRoot).isFile() && canonicalPlannedPath(sourceRoot) === outputPath) {
+            throw new Error(
+                `Cannot write simulation report to "${out}" because it is also the input. Choose a different --out path.`,
+            );
+        }
+
+        if (!fs.existsSync(out)) return;
+
+        let previous: unknown;
+        try {
+            previous = JSON.parse(fs.readFileSync(out, "utf-8"));
+        } catch {
+            throw new Error(
+                `Cannot write simulation report to "${out}" because that destination already exists and is not a simulation report. ` +
+                    "Choose a new unused --out path, or remove it first.",
+            );
+        }
+
+        let isPriorReport = false;
+        try {
+            isPriorReport = isSimulationReportSet(previous) || isSimulationReport(previous);
+        } catch {
+            isPriorReport = false;
+        }
+        if (!isPriorReport) {
+            throw new Error(
+                `Cannot write simulation report to "${out}" because that destination already exists and is not a simulation report. ` +
+                    "Choose a new unused --out path, or remove it first.",
+            );
         }
     }
 

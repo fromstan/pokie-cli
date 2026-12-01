@@ -108,6 +108,20 @@ export class ReportCommand implements CliCommandHandling {
             : (await this.resolveProjectSafely(reportPath)) ?? recognizeStandaloneStakeOutcomeDirectory(reportPath);
         if (project?.type === "outcomeLibrary" || project?.type === "stakeAdapter") {
             if (template !== undefined) throw new Error("--template is supported only for canonical pack inputs.");
+            if (out !== undefined) {
+                const sourceRoot = canonicalPlannedPath(project.rootPath);
+                const outputPath = canonicalPlannedPath(out);
+                const relative = path.relative(sourceRoot, outputPath);
+                const insideSource = relative === "" || (!relative.startsWith(".." + path.sep) && relative !== ".." && !path.isAbsolute(relative));
+                // A new report file beside the source is fine (a common scripted workflow); replacing one
+                // of the source's existing, integrity-bound files is not.
+                if (insideSource && fs.existsSync(out)) {
+                    throw new Error(
+                        `Cannot write report to "${out}" because it would replace an existing file inside source "${project.rootPath}". ` +
+                            "Choose a new path outside the source project.",
+                    );
+                }
+            }
             let outcomeSourceReport: OutcomeSourceProjectReport;
             try {
                 outcomeSourceReport = await this.outcomeSourceAnalyzer.analyze(project);

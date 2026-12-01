@@ -1910,7 +1910,9 @@ Options:
  on-disk game package** — each worker thread calls `loadPokieGame` on it independently, so this doesn't work
  against an in-memory/mocked game (not a concern for normal CLI use, only for embedding `pokie sim`'s underlying
  API in your own tooling).
-- `--out <file>` — write the JSON report to `<file>`.
+- `--out <file>` — write the JSON report to `<file>`. A previous simulation report at that path is replaced
+ (so re-running the same command keeps working); the simulated source file itself and any other existing
+ non-report file are refused rather than overwritten.
 - `--format json` — print the JSON report to stdout instead of the default human-readable summary. Independent of
  `--out`: combine both to see the report and save it in the same run.
 - `--brief` — keep the default human-readable summary to headline metrics (RTP, interval, hit frequency,
@@ -2180,7 +2182,10 @@ Options:
  appendix.
 - `--out <file>` — also write the complete printed output to `<file>`. The command writes atomically and only
  announces the destination after success; for a write error choose an existing writable directory and rerun the
- shown command.
+ shown command. The input report itself and any existing file inside an outcome-library or Stake export are
+ refused because those file sets are integrity-bound (a new report file beside the source is allowed); a
+ certification pack additionally refuses any path inside the pack, since adding a file there invalidates its
+ recorded file set.
 - `--quiet` — with `--out <file>`, write the report without echoing the rendered document to stdout. The command
  still prints the destination notice. It is an error without `--out`.
 

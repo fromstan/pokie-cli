@@ -434,6 +434,40 @@ describe("SimCommand", () => {
         }
     });
 
+    it("refuses to overwrite the source file it was asked to simulate", async () => {
+        const directory = fs.mkdtempSync(path.join(os.tmpdir(), "pokie-sim-self-out-"));
+        const input = path.join(directory, "game.blueprint.json");
+        fs.writeFileSync(input, "{}");
+        const loadGame = jest.fn(() => Promise.resolve(createFakeGame(manifest)));
+        const command = new SimCommand(loadGame);
+
+        try {
+            await expect(command.run([input, "--rounds", "5", "--out", input])).rejects.toThrow(
+                `Cannot write simulation report to "${input}" because it is also the input.`,
+            );
+            expect(loadGame).not.toHaveBeenCalled();
+        } finally {
+            fs.rmSync(directory, {recursive: true, force: true});
+        }
+    });
+
+    it("refuses to overwrite an existing non-report file such as package.json", async () => {
+        const directory = fs.mkdtempSync(path.join(os.tmpdir(), "pokie-sim-manifest-out-"));
+        const manifestPath = path.join(directory, "package.json");
+        fs.writeFileSync(manifestPath, "{}");
+        const loadGame = jest.fn(() => Promise.resolve(createFakeGame(manifest)));
+        const command = new SimCommand(loadGame);
+
+        try {
+            await expect(command.run([directory, "--rounds", "5", "--out", manifestPath])).rejects.toThrow(
+                /destination already exists and is not a simulation report/,
+            );
+            expect(loadGame).not.toHaveBeenCalled();
+        } finally {
+            fs.rmSync(directory, {recursive: true, force: true});
+        }
+    });
+
     it("--quiet writes the report without printing it and requires --out", async () => {
         const writeFile = jest.fn();
         const command = new SimCommand(() => Promise.resolve(createFakeGame(manifest)), writeFile);
