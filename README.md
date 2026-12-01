@@ -7,9 +7,9 @@
 The `pokie` command line: create, build, validate, simulate, replay and inspect video-slot games, or
 open the local Studio.
 
-Part of POKIE: [meta](https://github.com/sta-ger/pokie) ·
-[core](https://github.com/sta-ger/pokie-core) · **CLI** ·
-[Studio](https://github.com/sta-ger/pokie-studio) · [examples](https://github.com/sta-ger/pokie-examples)
+Part of POKIE: [meta](https://github.com/fromstan/pokie) ·
+[core](https://github.com/fromstan/pokie-core) · **CLI** ·
+[Studio](https://github.com/fromstan/pokie-studio) · [examples](https://github.com/fromstan/pokie-examples)
 
 ## Install
 
@@ -60,7 +60,7 @@ Other commands include `inspect`, `edit`, `reel`, `par`, `optimize`, `replay`, `
 See [docs/cli.md](docs/cli.md) for the full command reference, flags, examples and Studio workflows.
 
 Background on the library, exact math and simulation is in the
-[core documentation](https://github.com/sta-ger/pokie-core/tree/master/docs).
+[core documentation](https://github.com/fromstan/pokie-core/tree/master/docs).
 
 ## Requirements
 

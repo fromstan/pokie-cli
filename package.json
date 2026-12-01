@@ -13,9 +13,9 @@
     ],
     "repository": {
         "type": "git",
-        "url": "git+https://github.com/sta-ger/pokie-cli.git"
+        "url": "git+https://github.com/fromstan/pokie-cli.git"
     },
-    "homepage": "https://github.com/sta-ger/pokie-cli",
+    "homepage": "https://github.com/fromstan/pokie-cli",
     "license": "ISC",
     "engines": {
         "node": ">=22.12.0"
