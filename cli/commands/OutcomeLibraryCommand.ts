@@ -37,6 +37,7 @@ import {
     resolveOutcomeLibraryRuntimeModeIdentity,
     resolveOutcomeLibraryGenerationDestination,
     describeUnsupportedProjectOperation,
+    describeProjectType,
     removePublishedDirectoryIfOwned,
 } from "@fromstan/pokie-core";
 import {CliCommandHandling} from "../CliCommandHandling.js";
@@ -805,12 +806,34 @@ export class OutcomeLibraryCommand implements CliCommandHandling {
      * used by the command's ordinary package-generation tests.
      */
     private async assertGenerationSourceIsRunnable(packageRoot: string): Promise<void> {
-        if (path.extname(packageRoot).toLowerCase() !== ".wasm") return;
+        if (!fs.existsSync(packageRoot)) {
+            throw new Error(`"${packageRoot}" does not exist. Check the path, then run "pokie generate" again.`);
+        }
 
         const project = await new ProjectTargetResolver().resolve(packageRoot);
-        if (project?.type !== "wasm") return;
-        const diagnostic = describeUnsupportedProjectOperation(project, OUTCOME_LIBRARY_GENERATE_OPERATION);
-        if (diagnostic !== undefined) throw new Error(diagnostic.message);
+        if (project === undefined) {
+            if (fs.statSync(packageRoot).isFile()) {
+                throw new Error(
+                    `"${packageRoot}" is not a recognized POKIE project file. "pokie generate" needs a runnable game package; ` +
+                        `run "pokie validate ${packageRoot}" to diagnose it.`,
+                );
+            }
+            return;
+        }
+        if (project.type === "tsPackage") return;
+        if (project.type === "wasm") {
+            const diagnostic = describeUnsupportedProjectOperation(project, OUTCOME_LIBRARY_GENERATE_OPERATION);
+            if (diagnostic !== undefined) throw new Error(diagnostic.message);
+            return;
+        }
+
+        const buildHint = project.type === "blueprint" || project.type === "parWorkbook"
+            ? `Build it into a package first: "pokie build ${packageRoot} --target tsPackage --out <dir>".`
+            : "It already contains outcome data or an exchange artifact; use \"pokie sample\", \"pokie sim\", \"pokie serve\" or \"pokie report\" against it instead.";
+        throw new Error(
+            `"${packageRoot}" is not a runnable game package (found ${describeProjectType(project.type)}). ` +
+                `"pokie generate" produces a raw weighted-outcome JSON library from a runnable package. ${buildHint}`,
+        );
     }
 
     // --estimate/--dry-run: the cheap, non-enumerating dry run over estimateExactOutcomeSpaceSize --

@@ -353,6 +353,18 @@ describe("CLI workflow (integration): pokie build output passes validate/sim/rep
         );
     });
 
+    it("refuses a symlinked final --out with a clear diagnostic and leaves its target untouched", async () => {
+        const target = path.join(workDir, "empty-target");
+        fs.mkdirSync(target);
+        const link = path.join(workDir, "linked-out");
+        fs.symlinkSync(target, link);
+
+        await expect(new BuildCommand("1.3.0").run([blueprintPath, "--target", "tsPackage", "--out", link])).rejects.toThrow(
+            `"${link}" is a symbolic link. POKIE writes only to a real file or folder; choose its target path or remove the link.`,
+        );
+        expect(fs.readdirSync(target)).toEqual([]);
+    });
+
     it("--dry-run validates and previews the real example blueprint without creating --out at all", async () => {
         const logSpy = console.log as jest.Mock;
 

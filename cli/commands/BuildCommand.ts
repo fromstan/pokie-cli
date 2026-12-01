@@ -223,6 +223,7 @@ export class BuildCommand implements CliCommandHandling {
                 if (generation !== undefined) throw new Error("--exact/--sample/--seed require a recognized generation source, not a standalone descriptor.");
                 const descriptorOut = options.out ?? this.resolveDestination(projectPath, options.target);
                 this.assertFileTargetExtension(options.target, descriptorOut);
+                this.assertDestinationIsNotASymlink(descriptorOut);
                 return this.buildDescriptor(projectPath, options.target, descriptorOut, options.dryRun ?? false, options.details ?? false);
             }
             throw new Error(`"${projectPath}" was not recognized as a POKIE project.\n\n${PROJECT_HINT}`);
@@ -231,6 +232,7 @@ export class BuildCommand implements CliCommandHandling {
         const target = options.target;
         const out = options.out ?? this.resolveDestination(project.rootPath, target);
         this.assertFileTargetExtension(target, out);
+        this.assertDestinationIsNotASymlink(out);
         const conversionPlan = await this.runWithArtifactLifecycle(async lifecycle => {
             const conversionPlan = target === "stakeAdapter"
                 ? await this.stakeProjection.prepare(project, out, {...lifecycle, outcomeLibraryGeneration: generation})
@@ -357,6 +359,26 @@ export class BuildCommand implements CliCommandHandling {
             `--out for a ${target} artifact must be a file ending in "${expected}" (for example "result${expected}"); ` +
                 `"${destination}" does not. Choose a recognized suffix so "pokie inspect" and "pokie validate" can reopen it.`,
         );
+    }
+
+    // POKIE never overwrites through a symlink: a symlinked final destination would otherwise make the
+    // registry stage beside the link and fail later with a misleading "inside a file" rename error.
+    // Reject the link itself up front; a symlinked *parent* directory is still a normal writable location.
+    private assertDestinationIsNotASymlink(destination: string): void {
+        let stats: fs.Stats;
+        try {
+            stats = fs.lstatSync(destination);
+        } catch (error) {
+            if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+                return;
+            }
+            throw error;
+        }
+        if (stats.isSymbolicLink()) {
+            throw new Error(
+                `"${destination}" is a symbolic link. POKIE writes only to a real file or folder; choose its target path or remove the link.`,
+            );
+        }
     }
 
     private resolveDestination(rootPath: string, target: OutputFormat): string {
