@@ -106,6 +106,24 @@ describe("EditCommand", () => {
         expect(writeFile).not.toHaveBeenCalled();
     });
 
+    it("refuses to save an in-place edit over a symbolic link", async () => {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), "pokie-edit-symlink-"));
+        const target = path.join(root, "real.blueprint.json");
+        const link = path.join(root, "link.blueprint.json");
+        fs.writeFileSync(target, "{}");
+        fs.symlinkSync(target, link);
+        const {command, wizardCalls} = createCommand({interactive: true, prompt: promptWith("y")});
+
+        try {
+            await expect(command.run([link])).rejects.toThrow(`"${link}" is a symbolic link.`);
+            expect(fs.lstatSync(link).isSymbolicLink()).toBe(true);
+            expect(fs.readFileSync(target, "utf8")).toBe("{}");
+            expect(wizardCalls()).toBe(0);
+        } finally {
+            fs.rmSync(root, {recursive: true, force: true});
+        }
+    });
+
     it("does not write when the final confirmation is declined", async () => {
         const {command} = createCommand({interactive: true, prompt: promptWith("n")});
 

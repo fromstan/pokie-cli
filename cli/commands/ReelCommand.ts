@@ -11,6 +11,7 @@ import {
 } from "@fromstan/pokie-core";
 import {CliCommandHandling} from "../CliCommandHandling.js";
 import {assertBlueprintJsonDestination} from "./internal/assertBlueprintImportDestination.js";
+import {assertNotSymlinkTarget} from "./internal/assertNotSymlinkTarget.js";
 import {parseCanonicalNonNegativeInteger} from "./internal/parseCanonicalNonNegativeInteger.js";
 import {createCommanderCliCommand, isCommanderHelpDisplay, translateCommanderError} from "./internal/CommanderCliAdapter.js";
 import {parseNonEmptyPathOption} from "./internal/parseNonEmptyPathOption.js";
@@ -177,6 +178,12 @@ export class ReelCommand implements CliCommandHandling {
     }
 
     private async executeGenerate(blueprintPath: string, options: ReelGenerateOptions): Promise<number> {
+        if (options.apply || options.writeReels) {
+            assertNotSymlinkTarget(
+                options.out ?? blueprintPath,
+                "Edit its target directly, or choose a different --out path.",
+            );
+        }
         if (options.writeReels) {
             if (options.reel !== undefined || options.seed !== undefined || options.apply) {
                 throw new Error(
@@ -216,6 +223,7 @@ export class ReelCommand implements CliCommandHandling {
             }
             outPath = options.out ?? blueprintPath;
             if (options.out !== undefined) assertBlueprintJsonDestination(outPath, "a reel-generated Blueprint");
+            assertNotSymlinkTarget(outPath, "Edit its target directly, or choose a different --out path.");
             // `reelStrips` and `reelStripGeneration` are deliberately mutually exclusive Blueprint
             // sources. A hand-edited input can carry both (and previews are useful for repairing
             // exactly that case), but persisting both after --apply would leave an invalid Blueprint
@@ -274,6 +282,7 @@ export class ReelCommand implements CliCommandHandling {
         const writtenBlueprint = writeReelStrips(blueprint, resolution.reelStripGeneration);
         const outPath = out ?? blueprintPath;
         if (out !== undefined) assertBlueprintJsonDestination(outPath, "a reel-generated Blueprint");
+        assertNotSymlinkTarget(outPath, "Edit its target directly, or choose a different --out path.");
         await this.writeFile(outPath, `${JSON.stringify(writtenBlueprint, null, 4)}\n`);
         const reelCount = writtenBlueprint.reelStrips?.length ?? 0;
 

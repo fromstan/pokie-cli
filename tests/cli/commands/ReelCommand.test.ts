@@ -71,6 +71,23 @@ describe("ReelCommand", () => {
         expect(command.getDescription().length).toBeGreaterThan(0);
     });
 
+    it("refuses --apply over a symbolic link instead of replacing the link", async () => {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), "pokie-reel-symlink-"));
+        const target = path.join(root, "real.blueprint.json");
+        const link = path.join(root, "link.blueprint.json");
+        fs.writeFileSync(target, "{}");
+        fs.symlinkSync(target, link);
+        const command = new ReelCommand(loaderFor(baseBlueprint));
+
+        try {
+            await expect(command.run(["generate", link, "--apply"])).rejects.toThrow(`"${link}" is a symbolic link.`);
+            expect(fs.lstatSync(link).isSymbolicLink()).toBe(true);
+            expect(fs.readFileSync(target, "utf8")).toBe("{}");
+        } finally {
+            fs.rmSync(root, {recursive: true, force: true});
+        }
+    });
+
     it("rejects when run with no subcommand", async () => {
         const command = new ReelCommand(loaderFor(baseBlueprint));
 

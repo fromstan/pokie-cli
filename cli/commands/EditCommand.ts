@@ -20,6 +20,7 @@ import {GameBlueprintWizarding} from "../wizard/GameBlueprintWizarding.js";
 import {PromptAdapting} from "../wizard/PromptAdapting.js";
 import {ReadlinePromptAdapter} from "../wizard/ReadlinePromptAdapter.js";
 import {assertBlueprintJsonDestination} from "./internal/assertBlueprintImportDestination.js";
+import {assertNotSymlinkTarget} from "./internal/assertNotSymlinkTarget.js";
 import {createCommanderCliCommand, isCommanderHelpDisplay, translateCommanderError} from "./internal/CommanderCliAdapter.js";
 import {parseNonEmptyPathOption} from "./internal/parseNonEmptyPathOption.js";
 import {standardInputLooksScripted} from "./internal/standardInputLooksScripted.js";
@@ -158,6 +159,10 @@ export class EditCommand implements CliCommandHandling {
 
     private async executeEdit(blueprintPath: string, out: string | undefined): Promise<number> {
         await this.checkEditTarget(blueprintPath);
+        assertNotSymlinkTarget(
+            out ?? blueprintPath,
+            "Edit its target directly, or choose a different --out path.",
+        );
         const original = this.loadBlueprint(blueprintPath);
 
         if (!this.isInteractiveTerminal()) {
@@ -205,6 +210,7 @@ export class EditCommand implements CliCommandHandling {
             }
 
             assertBlueprintJsonDestination(savePath, "an edited Blueprint");
+            assertNotSymlinkTarget(savePath, "Edit its target directly, or choose a different --out path.");
             const outputDirectory = path.dirname(savePath);
             let outputDirectoryIsDirectory = false;
             try {
