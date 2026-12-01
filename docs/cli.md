@@ -2184,10 +2184,12 @@ Options:
  appendix.
 - `--out <file>` — also write the complete printed output to `<file>`. The command writes atomically and only
  announces the destination after success; for a write error choose an existing writable directory and rerun the
- shown command. The input report itself and any existing file inside an outcome-library or Stake export are
- refused because those file sets are integrity-bound (a new report file beside the source is allowed); a
- certification pack additionally refuses any path inside the pack, since adding a file there invalidates its
- recorded file set.
+ shown command. An existing destination is only replaced when it looks like a prior POKIE report in the selected
+ format; project metadata (`package.json`, `package-lock.json`, `tsconfig.json`, `README.md`, `LICENSE`) and
+ unrelated files are refused, so re-running into an old report keeps working without risking a source file.
+ The input report itself and any existing file inside an outcome-library or Stake export are refused because
+ those file sets are integrity-bound (a new report file beside the source is allowed); a certification pack
+ additionally refuses any path inside the pack, since adding a file there invalidates its recorded file set.
 - `--quiet` — with `--out <file>`, write the report without echoing the rendered document to stdout. The command
  still prints the destination notice. It is an error without `--out`.
 

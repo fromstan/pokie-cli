@@ -452,6 +452,51 @@ describe("ReportCommand", () => {
         (console.log as jest.Mock).mockRestore();
     });
 
+    it("refuses to overwrite unrelated existing files, including project metadata", async () => {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), "report-overwrite-guard-"));
+        const input = path.join(root, "sim.json");
+        const packageJson = path.join(root, "package.json");
+        const notes = path.join(root, "notes.md");
+        fs.writeFileSync(input, JSON.stringify(report));
+        fs.writeFileSync(packageJson, '{"name":"keep-me"}');
+        fs.writeFileSync(notes, "caller-owned notes");
+
+        try {
+            const command = new ReportCommand();
+            await expect(command.run([input, "--out", packageJson])).rejects.toThrow(/project metadata, not a POKIE report/);
+            expect(fs.readFileSync(packageJson, "utf8")).toBe('{"name":"keep-me"}');
+
+            await expect(command.run([input, "--format", "markdown", "--out", notes])).rejects.toThrow(
+                /does not look like a POKIE report/,
+            );
+            expect(fs.readFileSync(notes, "utf8")).toBe("caller-owned notes");
+        } finally {
+            fs.rmSync(root, {recursive: true, force: true});
+        }
+    });
+
+    it("allows regenerating an existing POKIE report of the same format", async () => {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), "report-overwrite-report-"));
+        const input = path.join(root, "sim.json");
+        const prior = path.join(root, "report.md");
+        fs.writeFileSync(input, JSON.stringify(report));
+        fs.writeFileSync(prior, "# Simulation Report: Old\n\nold contents\n");
+
+        try {
+            const writeFile = jest.fn();
+            const command = new ReportCommand(createStubReadFile({[input]: JSON.stringify(report)}), writeFile);
+            const logSpy = jest.spyOn(console, "log").mockImplementation(() => undefined);
+            try {
+                await command.run([input, "--out", prior]);
+                expect(writeFile).toHaveBeenCalledWith(prior, expect.stringContaining("# Simulation Report"));
+            } finally {
+                logSpy.mockRestore();
+            }
+        } finally {
+            fs.rmSync(root, {recursive: true, force: true});
+        }
+    });
+
     it("wraps an output failure with an actionable destination recovery and does not announce success", async () => {
         const writeFile = jest.fn(() => {
             throw new Error("EACCES");

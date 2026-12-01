@@ -39,6 +39,16 @@ type ReportPathAlternative = {readonly error: Error};
 
 const USAGE = "Usage: pokie report <projectOrSimulationReportJson> [--format markdown|html|json|console|pdf] [--details] [--template <json>] [--out <file>] [--quiet]";
 
+// Never let a report render over project metadata, even if the destination happens to contain
+// report-like text. A prior report of the same format is still allowed to be regenerated in place.
+const PROTECTED_REPORT_BASENAMES = new Set(["package.json", "package-lock.json", "tsconfig.json", "README.md", "LICENSE"]);
+
+function isOutcomeSourceReportShape(value: unknown): boolean {
+    if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+    const record = value as Record<string, unknown>;
+    return typeof record.rootPath === "string" && (Array.isArray(record.modes) || (typeof record.descriptor === "object" && record.descriptor !== null));
+}
+
 export class ReportCommand implements CliCommandHandling {
     private readonly readFile: (file: string) => string;
     private readonly writeFile: (file: string, contents: string) => void;
@@ -131,7 +141,7 @@ export class ReportCommand implements CliCommandHandling {
                     `Run "pokie inspect ${reportPath}" to identify the project and its repair path.`,
                 );
             }
-            this.emit(this.renderOutcomeSource(format, reportPath, outcomeSourceReport), out, format === "json", quiet ?? false);
+            this.emit(this.renderOutcomeSource(format, reportPath, outcomeSourceReport), out, format === "json", quiet ?? false, format);
             return;
         }
 
@@ -207,7 +217,7 @@ export class ReportCommand implements CliCommandHandling {
             const renderingOptions = format === "markdown" ? {includeTechnicalAppendix: details ?? false} : undefined;
             rendered = isSimulationReportSet(parsed) ? this.renderSet(renderer, parsed, renderingOptions) : renderer.render(parsed, renderingOptions);
         }
-        this.emit(rendered, out, format === "json", quiet ?? false);
+        this.emit(rendered, out, format === "json", quiet ?? false, format);
     }
 
     // Builds the exact Commander tree parseArgs() itself parses argv with -- the same object graph both
@@ -246,12 +256,13 @@ export class ReportCommand implements CliCommandHandling {
             });
     }
 
-    private emit(rendered: string, out?: string, machineReadable = false, quiet = false): void {
+    private emit(rendered: string, out: string | undefined, machineReadable: boolean, quiet: boolean, format: ReportFormat): void {
         if (rendered.trim().length === 0) {
             throw new Error("Report rendering produced no output; try regenerating the simulation with \"pokie sim <packageRoot> --out <file>\".");
         }
         if (out) {
             assertDestinationIsAFile(out);
+            this.assertExistingReportDestinationIsSafe(out, format);
             try {
                 this.writeFile(out, rendered);
             } catch (error) {
@@ -265,6 +276,47 @@ export class ReportCommand implements CliCommandHandling {
         if (out) {
             // Keep --format json stdout directly parseable even when an artifact was also requested.
             (machineReadable ? console.error : console.log)(`Report written to "${out}".`);
+        }
+    }
+
+    private assertExistingReportDestinationIsSafe(out: string, format: ReportFormat): void {
+        if (!fs.existsSync(out)) return;
+        if (PROTECTED_REPORT_BASENAMES.has(path.basename(out))) {
+            throw new Error(
+                `Cannot write report to "${out}" because it is project metadata, not a POKIE report. ` +
+                    "Choose a different --out path.",
+            );
+        }
+
+        let contents: string;
+        try {
+            contents = fs.readFileSync(out, "utf-8");
+        } catch (error) {
+            throw new Error(
+                `Cannot write report to "${out}" because the existing destination could not be inspected: ` +
+                    `${error instanceof Error ? error.message : String(error)}. Choose a different --out path or remove it first.`,
+            );
+        }
+
+        let isPriorReport = false;
+        if (format === "json") {
+            try {
+                const parsed: unknown = JSON.parse(contents);
+                isPriorReport = isCoreSimulationReport(parsed) || isSimulationReportSet(parsed) || isOutcomeSourceReportShape(parsed);
+            } catch {
+                isPriorReport = false;
+            }
+        } else if (format === "markdown") {
+            isPriorReport = /^# (?:Simulation Report|Outcome Source Report)/m.test(contents);
+        } else if (format === "html") {
+            isPriorReport = /<(?:title|h1)[^>]*>\s*(?:Simulation Report|Outcome Source Report)/i.test(contents);
+        }
+
+        if (!isPriorReport) {
+            throw new Error(
+                `Cannot write report to "${out}" because that destination already exists and does not look like a POKIE report ` +
+                    `for --format ${format}. Choose a new unused --out path, or remove it first.`,
+            );
         }
     }
 
