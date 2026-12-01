@@ -1,0 +1,47 @@
+{
+    "name": "@fromstan/pokie-cli",
+    "version": "2.0.0",
+    "description": "POKIE command-line interface.",
+    "type": "module",
+    "bin": {
+        "pokie": "./dist/cli/pokie.js"
+    },
+    "files": [
+        "dist/",
+        "README.md",
+        "LICENSE"
+    ],
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/sta-ger/pokie-cli.git"
+    },
+    "homepage": "https://github.com/sta-ger/pokie-cli",
+    "license": "ISC",
+    "engines": {
+        "node": ">=22.12.0"
+    },
+    "scripts": {
+        "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.client.json",
+        "build": "tsc -p tsconfig.json && npm run build-client",
+        "build-client": "tsc -p tsconfig.client.json && shx cp cli/client/index.html cli/client/style.css dist/cli/client/",
+        "test": "NODE_OPTIONS=--experimental-vm-modules jest --runInBand",
+        "prepack": "npm run build"
+    },
+    "dependencies": {
+        "@fromstan/pokie-core": "2.0.0",
+        "@fromstan/pokie-studio": "2.0.0",
+        "commander": "^14.0.3"
+    },
+    "devDependencies": {
+        "@types/jest": "^30.0.0",
+        "@types/node": "^26.1.1",
+        "jest": "^30.5.2",
+        "shx": "^0.4.0",
+        "ts-jest": "^29.4.15",
+        "typescript": "^5.0.4",
+        "@xlvane/exceljs": "^1.3.4"
+    },
+    "publishConfig": {
+        "access": "public"
+    }
+}
