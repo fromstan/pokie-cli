@@ -36,6 +36,27 @@ describe("FairnessCommand --out diagnostics", () => {
         expect(writeFile).not.toHaveBeenCalled();
     });
 
+    it("names a missing --out folder instead of leaking ENOENT", async () => {
+        const out = path.join(workDir, "missing", "commitment.json");
+        const writeFile = jest.fn();
+        const command = new FairnessCommand(
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            () => ({schemaVersion: 1, algorithmVersion: "pokie-fairness-hmac-sha256-v1", serverSeedHash: "sha256:x", issuedAt: new Date().toISOString()}),
+            undefined,
+            () => "correct horse battery staple",
+            () => false,
+            writeFile,
+        );
+
+        await expect(command.run(["seed-commit", "server-seed.txt", "--out", out])).rejects.toThrow(
+            `Cannot write "${out}" because its folder "${path.dirname(out)}" does not exist.`,
+        );
+        expect(writeFile).not.toHaveBeenCalled();
+    });
+
     it("treats a dangling --out symlink as occupied and never writes its target", async () => {
         const seed = path.join(workDir, "server-seed.txt");
         fs.writeFileSync(seed, "correct horse battery staple");

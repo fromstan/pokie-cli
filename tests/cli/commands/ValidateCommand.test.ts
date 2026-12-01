@@ -91,6 +91,12 @@ describe("ValidateCommand", () => {
         await expect(command.run(["./game", "--out"])).rejects.toThrow(/--out requires a file path/);
     });
 
+    it("names --analysis-limit when it has no value", async () => {
+        const command = new ValidateCommand(createStubValidator(validReport));
+
+        await expect(command.run(["./game", "--analysis-limit"])).rejects.toThrow(/--analysis-limit must be an integer in \[1, 10000000\]/);
+    });
+
     it("prints a contract summary and reports unavailable advanced source separately", async () => {
         const validator = createStubValidator(validReport);
         const command = new ValidateCommand(validator);

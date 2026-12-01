@@ -1,5 +1,6 @@
 import {Command} from "commander";
 import fs from "fs";
+import path from "path";
 import {
     describeUnsupportedProjectOperation,
     EDIT_OPERATION,
@@ -204,6 +205,20 @@ export class EditCommand implements CliCommandHandling {
             }
 
             assertBlueprintJsonDestination(savePath, "an edited Blueprint");
+            const outputDirectory = path.dirname(savePath);
+            let outputDirectoryIsDirectory = false;
+            try {
+                outputDirectoryIsDirectory = fs.statSync(outputDirectory).isDirectory();
+            } catch {
+                // Missing (or unreadable) output parent: report it below instead of leaking the raw
+                // ENOENT/ENOTDIR the atomic writer would produce after the confirmation prompt.
+            }
+            if (!outputDirectoryIsDirectory) {
+                throw new Error(
+                    `Cannot write the edited Blueprint to "${savePath}" because its folder "${outputDirectory}" ` +
+                        "does not exist or is not a folder. Create it or choose a different --out path.",
+                );
+            }
             const originalText = this.readOriginalText(blueprintPath);
             // A no-op save preserves the original bytes exactly (including indentation/key order). A real
             // edit keeps the source file's own indentation when it can be detected, so a one-field change

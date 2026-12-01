@@ -496,6 +496,9 @@ export class OutcomeLibraryCommand implements CliCommandHandling {
                 "summary" as GenerateFormat,
             )
             .action(async (packageRoot: string, excess: string[], options: GenerateCliOptions) => {
+                if (!packageRoot) {
+                    throw new Error(GENERATE_USAGE);
+                }
                 if (excess.length > 0) {
                     throw new Error(`Unknown option "${excess[0]}". ${GENERATE_USAGE}`);
                 }

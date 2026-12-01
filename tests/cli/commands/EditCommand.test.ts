@@ -96,6 +96,16 @@ describe("EditCommand", () => {
         expect(prompt.closed).toBe(true);
     });
 
+    it("names a missing --out folder instead of leaking the atomic writer's ENOENT", async () => {
+        const writeFile = jest.fn(() => Promise.resolve());
+        const {command} = createCommand({interactive: true, prompt: promptWith("y"), writeFile});
+
+        await expect(command.run(["sample.blueprint.json", "--out", "missing/edited.json"])).rejects.toThrow(
+            'Cannot write the edited Blueprint to "missing/edited.json" because its folder "missing" does not exist',
+        );
+        expect(writeFile).not.toHaveBeenCalled();
+    });
+
     it("does not write when the final confirmation is declined", async () => {
         const {command} = createCommand({interactive: true, prompt: promptWith("n")});
 

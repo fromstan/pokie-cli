@@ -1,5 +1,6 @@
 import {Command} from "commander";
 import fs from "fs";
+import path from "path";
 import {
     computeFairnessCommitment,
     computeFairnessServerSeedCommitment,
@@ -441,6 +442,13 @@ export class FairnessCommand implements CliCommandHandling {
             // A directory is never a valid artifact file, even with --overwrite; report it before the
             // existing-file check so --overwrite advice is not offered for something it cannot replace.
             assertDestinationIsAFile(out);
+            const outputDirectory = path.dirname(out);
+            if (!fs.existsSync(outputDirectory)) {
+                throw new Error(
+                    `Cannot write "${out}" because its folder "${outputDirectory}" does not exist. ` +
+                        "Create the folder or choose a different --out path.",
+                );
+            }
             if (!overwrite && this.fileExists(out)) {
                 throw new Error(`"${out}" already exists. Rerun with --overwrite to replace it.`);
             }

@@ -159,10 +159,10 @@ Preview:
  Math:        sampled RTP estimate 56.04% (95% CI 52.27%–59.81%) over 5,000 completed paid round(s) (5,000 accepted spins incl. free)
               hit 22.30% · volatility 1.3585 · not exact
               run "pokie sim ./sample-slot.blueprint.json --plays 10000" for a reproducible report
- Destination:./sample-slot.blueprint.json
+ Destination: ./sample-slot.blueprint.json
 
 Save this blueprint? [Y/n]: y
- created./sample-slot.blueprint.json
+  created  ./sample-slot.blueprint.json
 
 Game design (Blueprint) "Sample Slot" (id: "sample-slot") created at "./sample-slot.blueprint.json".
 
@@ -296,7 +296,7 @@ untouched.
 
 ```
 pokie create --random # name and file path picked for you
-pokie create my-random-game --random # named./my-random-game.blueprint.json instead
+pokie create my-random-game --random # named ./my-random-game.blueprint.json instead
 pokie create --random --seed 42 # reproduce a specific earlier random blueprint
 pokie create --random --seed 42 --preset variant # same seed, richer strategy -- a different game
 pokie create --random --out my-game.blueprint.json # write to a specific path instead
@@ -306,7 +306,7 @@ pokie create --random --out my-game.blueprint.json # write to a specific path in
 Generated random game "Blazing Riches" (id: "blazing-riches") from seed 1845220913.
 Reproduce this exact game with: pokie create --random --seed 1845220913 --preset default
 Origin: generator 1.2.0, strategy "default-line-pay".
- created./blazing-riches.blueprint.json
+  created  ./blazing-riches.blueprint.json
 
 Game design (Blueprint) "Blazing Riches" (id: "blazing-riches") created at "./blazing-riches.blueprint.json".
 
@@ -508,8 +508,8 @@ fails safely when the outcome space is too large or the game does not support ex
 sampled form only when its deterministic approximation is the workflow you intend:
 
 ```
-pokie generate./sample-slot --out outcomes.json
-pokie generate./sample-slot --sample 10000 --seed audit-seed --format json --out outcomes.json
+pokie generate ./sample-slot --out outcomes.json
+pokie generate ./sample-slot --sample 10000 --seed audit-seed --format json --out outcomes.json
 ```
 
 `--exact` is the default and is mutually exclusive with `--sample <n> --seed <string>`. `--estimate` (or
@@ -1054,16 +1054,16 @@ pass `runtimePackageRoot` in the generation options. No TypeScript compile step 
 pokie build sample-slot.blueprint.json --target tsPackage --out sample-slot
 # Optional for local dependencies: cd sample-slot && npm install && cd..
 
-pokie inspect./sample-slot
+pokie inspect ./sample-slot
 
-pokie validate./sample-slot
+pokie validate ./sample-slot
 
-pokie sim./sample-slot --rounds 100000 --seed demo --out sim.json
+pokie sim ./sample-slot --rounds 100000 --seed demo --out sim.json
 pokie report sim.json
 
-pokie replay./sample-slot --seed demo --round 42
+pokie replay ./sample-slot --seed demo --round 42
 
-pokie dev./sample-slot
+pokie dev ./sample-slot
 ```
 
 `pokie build`'s own success output prints exactly this sequence (with real paths substituted in) as its "Next:"
@@ -1795,9 +1795,9 @@ Game package "sample-slot" (id: "sample-slot") prepared and verified in "/path/t
 Load it anywhere with: loadPokieGame("/path/to/sample-slot") from "@fromstan/pokie-core".
 
 Next:
- npx --no-install pokie validate /path/to/sample-slot
- npx --no-install pokie sim /path/to/sample-slot --rounds 10000 --seed demo --out sim.json
- npx --no-install pokie dev /path/to/sample-slot
+ pokie validate /path/to/sample-slot
+ pokie sim /path/to/sample-slot --rounds 10000 --seed demo --out sim.json
+ pokie dev /path/to/sample-slot
  npm start
 ```
 
@@ -1839,16 +1839,19 @@ dependency tree. The command prints the exact local-install command to use inste
 basename become the default. `--game-id <id>`/`--game-name <name>`/`--version <version>` override the game
 info's `id`/`name`/`version` only — `--game-id` never seeds or otherwise changes `package.json`'s `name`,
 which is controlled solely by `--package-name`/the existing name/the directory-derived default above.
+`--package-name` must be a valid npm package name (lowercase letters, digits, `.`, `_`, `-`, optionally
+`@scope/name`), and `--version` must be valid semver (`MAJOR.MINOR.PATCH`, optionally with a prerelease/build
+suffix). An invalid override is rejected with its accepted shape before `pokie init` writes anything.
 
 **Safety guard:** a directory that already has files in it, and doesn't yet look like a package `pokie init`
 itself produced or is resuming (no `package.json`, or one whose `pokie.entry` doesn't already match what a fresh
 merge would write there), is left untouched unless `--yes` is given:
 
 ```
-$ pokie init./some-other-project
+$ pokie init ./some-other-project
 "/path/to/some-other-project" already has files in it and doesn't look like a POKIE package yet.
 Re-run with --yes to merge POKIE's package files into it -- existing files are only ever added to, never overwritten.
-$ pokie init./some-other-project --yes
+$ pokie init ./some-other-project --yes
  updated package.json
  created tsconfig.json...
 ```
@@ -1883,8 +1886,8 @@ The positional also accepts a Blueprint, a native Outcome Library (with `--mode`
 build. See the [WASM quick start](#wasm-quick-start) for the seeded single-worker comparison with replay.
 
 ```
-pokie sim./sample-slot --plays 10000 --seed demo --out report.json
-pokie sim./sample-slot --plays 1000000 --seed demo --workers 4 --out report.json
+pokie sim ./sample-slot --plays 10000 --seed demo --out report.json
+pokie sim ./sample-slot --plays 1000000 --seed demo --workers 4 --out report.json
 ```
 
 Options:
@@ -2098,7 +2101,7 @@ By default `pokie sim` plays exactly `--rounds` rounds — the pre-existing, unc
 running RTP estimate has stabilized, instead of always playing every requested round:
 
 ```
-pokie sim./sample-slot --rounds 5000000 --seed demo \
+pokie sim ./sample-slot --rounds 5000000 --seed demo \
  --min-rounds 100000 --rtp-tolerance 0.002 --check-interval 25000 --out report.json
 ```
 
@@ -2159,7 +2162,7 @@ project, it dispatches to that project's reader and renders the same three forma
 exact per-mode outcome analysis.
 
 ```
-pokie sim./sample-slot --rounds 10000 --out sim.json
+pokie sim ./sample-slot --rounds 10000 --out sim.json
 pokie report sim.json --format html --out report.html
 pokie report sim.json --details --out full-audit.md
 
@@ -2242,9 +2245,9 @@ breakdowns; outcome sources show their exact per-mode analyses. A simulation rep
 source cannot be mixed because they do not share one meaningful metric interface.
 
 ```
-pokie sim./sample-slot --rounds 100000 --seed demo --out before.json
+pokie sim ./sample-slot --rounds 100000 --seed demo --out before.json
 #...change the game's config...
-pokie sim./sample-slot --rounds 100000 --seed demo --out after.json
+pokie sim ./sample-slot --rounds 100000 --seed demo --out after.json
 pokie diff before.json after.json
 ```
 
@@ -2460,7 +2463,7 @@ state where supported; the package limitations below apply to the package path. 
 [WASM quick start](#wasm-quick-start) for matching seeds and round counts.
 
 ```
-pokie replay./sample-slot --seed demo --round 42 --out replay.json
+pokie replay ./sample-slot --seed demo --round 42 --out replay.json
 ```
 
 Options:
@@ -2485,7 +2488,7 @@ When `<packageRoot>` is a native Outcome library folder, replay is an exact reco
 opened library rather than best-effort package replay and requires `seed`, one-based `round`, and `mode`:
 
 ```sh
-pokie replay./outcome-library --seed recorded-seed --round 7 --mode base --out replay.json
+pokie replay ./outcome-library --seed recorded-seed --round 7 --mode base --out replay.json
 ```
 
 The returned descriptor includes `outcomeSource` with the game, library id/hash, mode, selection algorithm,
@@ -2569,9 +2572,9 @@ An existing directory without `package.json` is treated as an outcome-library ca
 folder gets the actionable `index.json` diagnostic instead of a package-loading error.
 
 ```
-pokie validate./sample-slot
-pokie validate./game.blueprint.json
-pokie validate./outcomes --deep
+pokie validate ./sample-slot
+pokie validate ./game.blueprint.json
+pokie validate ./outcomes --deep
 ```
 
 ```
@@ -2655,7 +2658,7 @@ Identifies a supported POKIE project (Blueprint, game package, Outcome Library, 
 or compatible WASM component), its purpose, prerequisites, and available next actions without running its game.
 
 ```
-pokie inspect./sample-slot
+pokie inspect ./sample-slot
 ```
 
 Inspection reads project descriptors; it does not attest to a package’s original Blueprint, hash, or build
@@ -2690,7 +2693,7 @@ requests get a bare `204`. This is what lets [`pokie client`](#pokie-client-pack
 different origin/port by design) talk to this server's API at all.
 
 ```
-pokie serve./sample-slot --port 4000 --host 127.0.0.1
+pokie serve ./sample-slot --port 4000 --host 127.0.0.1
 ```
 
 ```
@@ -3309,8 +3312,8 @@ running `pokie serve` (default `http://127.0.0.1:3000`). Use [`pokie dev`](#poki
 to run both together with zero configuration.
 
 ```
-pokie serve./sample-slot # in one terminal
-pokie client./sample-slot # in another
+pokie serve ./sample-slot # in one terminal
+pokie client ./sample-slot # in another
 ```
 
 ```
@@ -3367,7 +3370,7 @@ child processes — waits for the API's `GET /health` to actually respond, best-
 pointed at the client, and cleanly stops both servers on `Ctrl+C` (`SIGINT`/`SIGTERM`).
 
 ```
-pokie dev./sample-slot
+pokie dev ./sample-slot
 ```
 
 ```
@@ -4004,19 +4007,19 @@ A typical end-to-end loop, from a fresh directory to a running dev server, chain
 ```
 pokie init sample-slot
 
-pokie validate./sample-slot
+pokie validate ./sample-slot
 
-pokie sim./sample-slot --rounds 100000 --seed before --out before.json
+pokie sim ./sample-slot --rounds 100000 --seed before --out before.json
 pokie report before.json --format markdown --out before.md
 
 #...tweak the game's paytable/config...
 
-pokie sim./sample-slot --rounds 100000 --seed before --out after.json
+pokie sim ./sample-slot --rounds 100000 --seed before --out after.json
 pokie diff before.json after.json
 
-pokie replay./sample-slot --seed before --round 42 --out replay.json
+pokie replay ./sample-slot --seed before --round 42 --out replay.json
 
-pokie dev./sample-slot
+pokie dev ./sample-slot
 ```
 
 Each step builds on the same `<packageRoot>`:
@@ -4242,7 +4245,7 @@ Simulation console output includes the saved report's sampling, empirical precis
 
 ```sh
 pokie diff old.blueprint.json new.blueprint.json
-pokie diff./old-package./new-package --comparison definition --format json
+pokie diff ./old-package ./new-package --comparison definition --format json
 pokie diff model.xlsx model.blueprint.json --comparison definition --ci
 pokie diff old.blueprint.json new.blueprint.json --format json --out new-diff.json
 ```

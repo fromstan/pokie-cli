@@ -25,4 +25,30 @@ describe("StudioCommand startup diagnostics", () => {
         );
         expect(server.stop).not.toHaveBeenCalled();
     });
+
+    it("rejects an empty --host instead of turning the loopback default into all interfaces", async () => {
+        const createServer = jest.fn();
+        const command = new StudioCommand("2.0.0", process.cwd(), {
+            createServer,
+            openBrowser: () => undefined,
+            studioRoot: path.join(process.cwd(), "cli/studio-client"),
+        });
+
+        await expect(command.run(["--no-open", "--host="])).rejects.toThrow("--host requires a non-empty host.");
+        expect(createServer).not.toHaveBeenCalled();
+    });
+
+    it("rejects a port above the TCP range before creating a server", async () => {
+        const createServer = jest.fn();
+        const command = new StudioCommand("2.0.0", process.cwd(), {
+            createServer,
+            openBrowser: () => undefined,
+            studioRoot: path.join(process.cwd(), "cli/studio-client"),
+        });
+
+        await expect(command.run(["--no-open", "--port", "70000"])).rejects.toThrow(
+            "--port must be an integer between 0 and 65535.",
+        );
+        expect(createServer).not.toHaveBeenCalled();
+    });
 });

@@ -65,6 +65,14 @@ describe("buildUsageText", () => {
         expect(usage).toContain("pokie . / pokie <project-path>");
     });
 
+    it("aligns every Next steps command in one column", () => {
+        const usage = buildUsageText(commands);
+        const nextSteps = usage.split("Next steps:\n")[1].trimEnd().split("\n");
+
+        expect(nextSteps).toHaveLength(5);
+        expect(new Set(nextSteps.map((line) => line.indexOf("pokie"))).size).toBe(1);
+    });
+
     it("aligns descriptions past the longest command name", () => {
         const descriptionColumns = buildUsageText(commands)
             .split("\n")

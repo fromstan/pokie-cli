@@ -419,6 +419,21 @@ describe("SimCommand", () => {
         (console.log as jest.Mock).mockRestore();
     });
 
+    it("rejects a folder --out before loading or simulating the game", async () => {
+        const directory = fs.mkdtempSync(path.join(os.tmpdir(), "pokie-sim-folder-out-"));
+        const loadGame = jest.fn(() => Promise.resolve(createFakeGame(manifest)));
+        const command = new SimCommand(loadGame);
+
+        try {
+            await expect(command.run(["./sample-slot", "--rounds", "5", "--out", directory])).rejects.toThrow(
+                `"${directory}" is a folder, not a file.`,
+            );
+            expect(loadGame).not.toHaveBeenCalled();
+        } finally {
+            fs.rmSync(directory, {recursive: true, force: true});
+        }
+    });
+
     it("--quiet writes the report without printing it and requires --out", async () => {
         const writeFile = jest.fn();
         const command = new SimCommand(() => Promise.resolve(createFakeGame(manifest)), writeFile);
@@ -1350,7 +1365,9 @@ describe("SimCommand outcome-source routing", () => {
         const loadGame = jest.fn();
         const command = new SimCommand(loadGame, undefined, undefined, undefined, undefined, undefined, resolveProject);
 
-        await expect(command.run(["/libraries/base", "--rounds", "10", "--mode", "all"])).rejects.toThrow(/--mode <modeName> is required/);
+        await expect(command.run(["/libraries/base", "--rounds", "10", "--mode", "all"])).rejects.toThrow(
+            /--mode "all" is not supported for a native outcome-library project/,
+        );
         expect(loadGame).not.toHaveBeenCalled();
     });
 

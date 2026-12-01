@@ -211,6 +211,12 @@ describe("ReportCommand", () => {
         await expect(command.run(["sim.json", "--out"])).rejects.toThrow(/--out requires a file path/);
     });
 
+    it("names the missing-value option instead of blaming --out", async () => {
+        const command = new ReportCommand(createStubReadFile({"sim.json": JSON.stringify(report)}));
+
+        await expect(command.run(["sim.json", "--template"])).rejects.toThrow(/--template requires a file path/);
+    });
+
     it("throws a clear error when the report file does not exist", async () => {
         const command = new ReportCommand(createStubReadFile({}));
 

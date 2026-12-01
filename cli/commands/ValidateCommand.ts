@@ -139,8 +139,18 @@ export class ValidateCommand implements CliCommandHandling {
             throw translateCommanderError(error, {
                 missingArgument: USAGE,
                 unknownOption: (flag) => `Unknown option "${flag}". ${USAGE}`,
-                optionMissingArgument: (flag) =>
-                    flag === "--format" ? `--format only supports "json". ${USAGE}` : `--out requires a file path. ${USAGE}`,
+                optionMissingArgument: (flag) => {
+                    switch (flag) {
+                        case "--format":
+                            return `--format only supports "json". ${USAGE}`;
+                        case "--out":
+                            return `--out requires a file path. ${USAGE}`;
+                        case "--analysis-limit":
+                            return `--analysis-limit must be an integer in [1, 10000000]. ${USAGE}`;
+                        default:
+                            return `Unknown option "${flag}". ${USAGE}`;
+                    }
+                },
             });
         }
 

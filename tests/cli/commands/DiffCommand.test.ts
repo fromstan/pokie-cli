@@ -67,6 +67,12 @@ describe("DiffCommand", () => {
         }
     });
 
+    it("names --comparison when it has no value", async () => {
+        await expect(new DiffCommand().run(["a.json", "b.json", "--comparison"])).rejects.toThrow(
+            /--comparison expects auto, definition or statistics/,
+        );
+    });
+
     it("names a missing comparison path instead of calling it a simulation report", async () => {
         const directory = fs.mkdtempSync(path.join(os.tmpdir(), "pokie-diff-missing-"));
         const existing = path.join(directory, "existing.blueprint.json");

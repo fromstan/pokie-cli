@@ -22,6 +22,8 @@ import {
     StudioGameRuntimeCache,
 } from "@fromstan/pokie-studio";
 import {createCommanderCliCommand, isCommanderHelpDisplay, translateCommanderError} from "./internal/CommanderCliAdapter.js";
+import {parseNonEmptyHostOption} from "./internal/parseNonEmptyHostOption.js";
+import {MAX_PORT_NUMBER, parsePortNumber} from "./internal/parsePortNumber.js";
 
 type StudioOptions = {
     projectRoot?: string;
@@ -173,14 +175,10 @@ export class StudioCommand implements CliCommandHandling {
             .description(this.getDescription())
             .argument("[projectRoot]", "a game package/blueprint to open on launch (default: the Studio home screen)")
             .argument("[excess...]", "rejected if present -- this command takes no further positionals")
-            .option("--port <number>", "port to listen on (default: an available port)", (value: string) => {
-                const parsed = Number(value);
-                if (!Number.isInteger(parsed) || parsed < 0) {
-                    throw new Error(`--port must be a non-negative integer. ${USAGE}`);
-                }
-                return parsed;
-            })
-            .option("--host <string>", "host to listen on (default: loopback only)")
+            .option("--port <number>", "port to listen on (default: an available port)", (value: string) =>
+                parsePortNumber(value, "--port", USAGE),
+            )
+            .option("--host <string>", "host to listen on (default: loopback only)", parseNonEmptyHostOption("--host", USAGE))
             .option("--no-open", "do not open a browser pointed at Studio")
             .action((projectRoot: string | null, excess: string[], options: {port?: number; host?: string; open?: boolean}) => {
                 if (excess.length > 0) {
@@ -222,7 +220,7 @@ export class StudioCommand implements CliCommandHandling {
                 unknownOption: (flag) => `Unknown option "${flag}". ${USAGE}`,
                 optionMissingArgument: (flag) => {
                     if (flag === "--port") {
-                        return `--port must be a non-negative integer. ${USAGE}`;
+                        return `--port must be an integer between 0 and ${MAX_PORT_NUMBER}. ${USAGE}`;
                     }
                     if (flag === "--host") {
                         return `--host requires a value. ${USAGE}`;

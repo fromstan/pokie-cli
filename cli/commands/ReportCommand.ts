@@ -291,8 +291,18 @@ export class ReportCommand implements CliCommandHandling {
             throw translateCommanderError(error, {
                 missingArgument: USAGE,
                 unknownOption: (flag) => `Unknown option "${flag}". ${USAGE}`,
-                optionMissingArgument: (flag) =>
-                    flag === "--format" ? `--format must be "markdown", "html", "json", "console", or "pdf". ${USAGE}` : `--out requires a file path. ${USAGE}`,
+                optionMissingArgument: (flag) => {
+                    switch (flag) {
+                        case "--format":
+                            return `--format must be "markdown", "html", "json", "console", or "pdf". ${USAGE}`;
+                        case "--out":
+                            return `--out requires a file path. ${USAGE}`;
+                        case "--template":
+                            return `--template requires a file path. ${USAGE}`;
+                        default:
+                            return `Unknown option "${flag}". ${USAGE}`;
+                    }
+                },
             });
         }
 

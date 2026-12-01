@@ -23,6 +23,14 @@ describe("CertificationCommand verify template diagnostics", () => {
         expect(verify).not.toHaveBeenCalled();
     });
 
+    it.each(["--template", "--trusted-sources"])("names %s when it has no value", async (flag) => {
+        const verify = jest.fn();
+        const command = commandWith({verify} as unknown as CertificationPackVerifying, () => DEFAULT_CERTIFICATION_PACK_TEMPLATE);
+
+        await expect(command.run(["verify", "pack", "--source", "source", flag])).rejects.toThrow(`${flag} requires a file path.`);
+        expect(verify).not.toHaveBeenCalled();
+    });
+
     it("passes an explicitly validated template through to the verifier", async () => {
         const verify = jest.fn().mockResolvedValue([]);
         const command = commandWith({verify} as unknown as CertificationPackVerifying, () => DEFAULT_CERTIFICATION_PACK_TEMPLATE);

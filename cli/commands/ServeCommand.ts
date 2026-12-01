@@ -27,6 +27,8 @@ import {CliCommandHandling} from "../CliCommandHandling.js";
 import {createCommanderCliCommand, isCommanderHelpDisplay, translateCommanderError} from "./internal/CommanderCliAdapter.js";
 
 import {assertDeclaredOutcomeLibraryMode} from "./internal/assertDeclaredOutcomeLibraryMode.js";
+import {parseNonEmptyHostOption} from "./internal/parseNonEmptyHostOption.js";
+import {MAX_PORT_NUMBER, parsePortNumber} from "./internal/parsePortNumber.js";
 
 const USAGE = "Usage: pokie serve <packageRoot> [--port <number>] [--host <string>]\n   or: pokie serve <outcomeLibraryPath> --mode <modeName> [--port <number>] [--host <string>]";
 
@@ -164,14 +166,10 @@ export class ServeCommand implements CliCommandHandling {
             .description(this.getDescription())
             .argument("<packageRoot>", "an existing POKIE game package, or a native outcome-library bundle (with --mode)")
             .argument("[excess...]", "rejected if present -- this command takes no further positionals")
-            .option("--port <number>", "port to listen on (default: 3000; pass 0 for an available port)", (value: string) => {
-                const parsed = Number(value);
-                if (!Number.isInteger(parsed) || parsed < 0) {
-                    throw new Error(`--port must be a non-negative integer. ${USAGE}`);
-                }
-                return parsed;
-            })
-            .option("--host <string>", "host to listen on (default: loopback only)")
+            .option("--port <number>", "port to listen on (default: 3000; pass 0 for an available port)", (value: string) =>
+                parsePortNumber(value, "--port", USAGE),
+            )
+            .option("--host <string>", "host to listen on (default: loopback only)", parseNonEmptyHostOption("--host", USAGE))
             // Only meaningful when packageRoot resolves to an "outcomeLibrary" project -- see
             // runOutcomeSourceServe -- but declared/validated here alongside every other option rather
             // than a bespoke second parse, same as ReplayCommand's own "--mode".
@@ -260,7 +258,7 @@ export class ServeCommand implements CliCommandHandling {
                 optionMissingArgument: (flag) => {
                     switch (flag) {
                         case "--port":
-                            return `--port must be a non-negative integer. ${USAGE}`;
+                            return `--port must be an integer between 0 and ${MAX_PORT_NUMBER}. ${USAGE}`;
                         case "--host":
                             return `--host requires a value. ${USAGE}`;
                         default:

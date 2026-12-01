@@ -129,6 +129,10 @@ describe("InitCommand", () => {
             expect(printed).toContain(`loadPokieGame("${process.cwd()}")`);
             expect(printed).toContain("Studio opens this code-first package read-only");
             expect(printed).toContain("npm start");
+            // A plain "pokie" command is what the documented global-install flow puts on PATH; the
+            // removed "npx --no-install pokie" required a local CLI dependency that init never adds.
+            expect(printed).toContain("pokie validate");
+            expect(printed).not.toContain("npx --no-install");
         });
     });
 
@@ -156,6 +160,97 @@ describe("InitCommand", () => {
             });
         });
 
+        it("rejects an invalid --package-name before merging", async () => {
+            const {command, merger} = createCommand();
+
+            const exitCode = await command.run(["some-dir", "--package-name", "Bad Name!"]);
+
+            expect(exitCode).toBe(1);
+            expect(merger.calledWith).toBeUndefined();
+            expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("not a valid npm package name"));
+        });
+
+        it("rejects an invalid --version before merging", async () => {
+            const {command, merger} = createCommand();
+
+            const exitCode = await command.run(["some-dir", "--version", "nope"]);
+
+            expect(exitCode).toBe(1);
+            expect(merger.calledWith).toBeUndefined();
+            expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("not a valid semantic version"));
+        });
+
+        it("accepts a scoped package name and a semver prerelease version", async () => {
+            const {command, merger} = createCommand();
+
+            const exitCode = await command.run([
+                "some-dir",
+                "--package-name",
+                "@scope/my-game",
+                "--version",
+                "1.2.3-beta.1",
+                "--no-install",
+            ]);
+
+            expect(exitCode).toBe(0);
+            expect(merger.calledWith?.overrides).toEqual({
+                packageName: "@scope/my-game",
+                id: undefined,
+                name: undefined,
+                version: "1.2.3-beta.1",
+            });
+        });
+
+        it("turns a malformed existing package.json into an actionable error without writing", async () => {
+            const merger = createStubMerger();
+            merger.merge = () => {
+                throw new SyntaxError("Unexpected token 'b', \"{bad\" is not valid JSON");
+            };
+            const {command} = createCommand(merger);
+
+            const exitCode = await command.run(["some-dir", "--no-prepare"]);
+
+            expect(exitCode).toBe(1);
+            expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("is not valid JSON"));
+        });
+
+        it.each(["null", "[]"])("rejects a non-object package.json (%s) before merging", async (contents) => {
+            const directory = fs.mkdtempSync(path.join(os.tmpdir(), "pokie-init-shape-"));
+            fs.writeFileSync(path.join(directory, "package.json"), contents);
+            const {command, merger} = createCommand();
+
+            try {
+                const exitCode = await command.run([directory, "--yes", "--no-prepare"]);
+
+                expect(exitCode).toBe(1);
+                expect(merger.calledWith).toBeUndefined();
+                expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("must contain a JSON object"));
+            } finally {
+                fs.rmSync(directory, {recursive: true, force: true});
+            }
+        });
+
+        it.each([
+            ['{"name":123}', '"name" field: expected a string'],
+            ['{"version":5}', '"version" field: expected a string'],
+            ['{"scripts":"build"}', '"scripts" field: expected an object'],
+            ['{"pokie":[]}', '"pokie" field: expected an object'],
+        ])("rejects wrong package.json field types (%s)", async (contents, expected) => {
+            const directory = fs.mkdtempSync(path.join(os.tmpdir(), "pokie-init-field-"));
+            fs.writeFileSync(path.join(directory, "package.json"), contents);
+            const {command, merger} = createCommand();
+
+            try {
+                const exitCode = await command.run([directory, "--yes", "--no-prepare"]);
+
+                expect(exitCode).toBe(1);
+                expect(merger.calledWith).toBeUndefined();
+                expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining(expected));
+            } finally {
+                fs.rmSync(directory, {recursive: true, force: true});
+            }
+        });
+
         it("resolves a relative directory against process.cwd() before merging", async () => {
             const {command, merger} = createCommand();
 
@@ -172,6 +267,18 @@ describe("InitCommand", () => {
             expect(exitCode).toBe(0);
             expect(merger.calledWith?.projectRoot).toBe(path.resolve("my game dir"));
         });
+    });
+
+    describe("option parsing", () => {
+        it.each(["--package-name", "--game-id", "--game-name", "--version"])(
+            "reports a missing value for %s instead of calling it an unknown option",
+            async (flag) => {
+                const {command, merger} = createCommand();
+
+                await expect(Promise.resolve().then(() => command.run([flag]))).rejects.toThrow(`${flag} requires a value.`);
+                expect(merger.calledWith).toBeUndefined();
+            },
+        );
     });
 
     describe("the --yes confirmation guard", () => {

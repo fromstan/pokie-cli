@@ -425,6 +425,9 @@ export class DiffCommand implements CliCommandHandling {
                     if (flag === "--format") {
                         return `--format only supports "json". ${USAGE}`;
                     }
+                    if (flag === "--comparison") {
+                        return `--comparison expects auto, definition or statistics. ${USAGE}`;
+                    }
                     if (flag === "--out") {
                         return `--out requires a file path. ${USAGE}`;
                     }

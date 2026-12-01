@@ -21,6 +21,7 @@ import {
     loadPokieWasmFileRuntime,
     describeRuntimePackageLoadError,
     passthroughRuntimePackageResolver,
+    RuntimePackageResolution,
     RuntimePackageResolving,
     UnsupportedProjectOperationError,
 } from "@fromstan/pokie-core";
@@ -31,6 +32,7 @@ import {CliCommandHandling} from "../CliCommandHandling.js";
 import {createCommanderCliCommand, isCommanderHelpDisplay, translateCommanderError} from "./internal/CommanderCliAdapter.js";
 import {parseNonEmptyPathOption} from "./internal/parseNonEmptyPathOption.js";
 import {assertDestinationIsAFile} from "./internal/assertDestinationIsAFile.js";
+import {isMissingPathError} from "./internal/isMissingPathError.js";
 import {canonicalPlannedPath} from "./internal/canonicalPlannedPath.js";
 import {pathEntryExists} from "./internal/pathEntryExists.js";
 
@@ -138,10 +140,28 @@ export class ReplayCommand implements CliCommandHandling {
             return;
         }
 
-        const resolution = await this.resolveRuntimePackageRoot(options.packageRoot);
+        let resolution: RuntimePackageResolution;
+        try {
+            resolution = await this.resolveRuntimePackageRoot(options.packageRoot);
+        } catch (error) {
+            // Replay accepts a Blueprint/package path directly, so a malformed *file* must report the
+            // actionable validate-it diagnostic rather than a raw ENOTDIR from "<file>/package.json".
+            // Directory materialization failures keep their own more specific diagnostics.
+            if ((fs.existsSync(options.packageRoot) && fs.statSync(options.packageRoot).isFile()) || isMissingPathError(error)) {
+                throw describeRuntimePackageLoadError(options.packageRoot, error);
+            }
+            throw error;
+        }
         let game: PokieGame;
         try {
             game = await this.loadGame(resolution.runtimePath);
+        } catch (error) {
+            // A malformed Blueprint/package file is ordinary caller input. A directory package keeps
+            // the loader's own more specific diagnostic instead of the generic validate-it message.
+            if ((fs.existsSync(options.packageRoot) && fs.statSync(options.packageRoot).isFile()) || isMissingPathError(error)) {
+                throw describeRuntimePackageLoadError(options.packageRoot, error);
+            }
+            throw error;
         } finally {
             await resolution.release();
         }
@@ -270,6 +290,9 @@ export class ReplayCommand implements CliCommandHandling {
             .addHelpText("after", "\nWASM: --round N replays N rounds and reports cumulative totalBet/totalWin.\nUse the same explicit --seed as run/sim; declared features support --mode and --unit logical-round.\nExample: pokie sim game.wasm --rounds 6 --workers 1 --seed demo --format json\n         pokie replay game.wasm --round 6 --seed demo\n")
             .action(
                 (packageRoot: string, excess: string[], options: {seed?: string; round?: number; out?: string; format?: string; mode?: string; unit?: "step" | "logical-round"; recording?: string}) => {
+                    if (!packageRoot) {
+                        throw new Error(USAGE);
+                    }
                     if (excess.length > 0) {
                         throw new Error(`Unknown option "${excess[0]}". ${USAGE}`);
                     }
@@ -313,6 +336,13 @@ export class ReplayCommand implements CliCommandHandling {
     private assertReplayOutputAvailable(packageRoot: string, out: string | undefined): void {
         if (out === undefined) return;
         assertDestinationIsAFile(out);
+        const outputDirectory = path.dirname(out);
+        if (!fs.existsSync(outputDirectory)) {
+            throw new Error(
+                `Cannot write replay to "${out}" because its folder "${outputDirectory}" does not exist. ` +
+                    "Create the folder or choose a different --out path.",
+            );
+        }
         if (pathEntryExists(out)) {
             throw new Error(`Cannot write replay to "${out}" because that destination already exists. Choose a new unused --out path.`);
         }

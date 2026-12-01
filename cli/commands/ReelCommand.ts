@@ -156,6 +156,9 @@ export class ReelCommand implements CliCommandHandling {
                     excess: string[],
                     options: {reel?: number; seed?: number; apply?: boolean; writeReels?: boolean; out?: string; format: ReelGenerateFormat},
                 ) => {
+                    if (!blueprintPath) {
+                        throw new Error(USAGE);
+                    }
                     if (excess.length > 0) {
                         throw new Error(`Unknown option "${excess[0]}". ${USAGE}`);
                     }

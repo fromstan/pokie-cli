@@ -203,6 +203,9 @@ export class ParCommand implements CliCommandHandling {
             }, "summary" as ImportFormat)
             .option("--dry-run", "preview the prepared import without writing anything")
             .action(async (inputPath: string, excess: string[], options: {out?: string; format: ImportFormat; dryRun?: boolean}) => {
+                if (!inputPath) {
+                    throw new Error(IMPORT_USAGE);
+                }
                 if (excess.length > 0) {
                     throw new Error(`Unknown option "${excess[0]}". ${IMPORT_USAGE}`);
                 }
@@ -229,6 +232,9 @@ export class ParCommand implements CliCommandHandling {
             .option("--out <output.xlsx>", "output path (default: <config.json> with a .par.xlsx extension)", parseNonEmptyPathOption("--out", EXPORT_USAGE))
             .option("--dry-run", "preview the prepared export without writing anything")
             .action(async (blueprintPath: string, excess: string[], options: {out?: string; dryRun?: boolean}) => {
+                if (!blueprintPath) {
+                    throw new Error(EXPORT_USAGE);
+                }
                 if (excess.length > 0) {
                     throw new Error(`Unknown option "${excess[0]}". ${EXPORT_USAGE}`);
                 }

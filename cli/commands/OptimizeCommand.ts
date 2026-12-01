@@ -54,6 +54,16 @@ export class OptimizeCommand implements CliCommandHandling {
             }
             const options = command.opts<{policy?: string; out?: string; format: string; progress?: boolean; apply?: string}>();
             if (options.out !== undefined && options.out.trim().length === 0) throw new OptimizationInputError([{path: "out", message: "--out requires a non-empty output path."}]);
+            if (options.out !== undefined && options.out.startsWith("-")) {
+                throw new OptimizationInputError([
+                    {
+                        path: "out",
+                        message:
+                            `--out requires a path, not another option (${JSON.stringify(options.out)}). ` +
+                            'If the path really starts with "-", prefix it with "./".',
+                    },
+                ]);
+            }
             if (options.apply && options.out) throw new OptimizationInputError([{path: "apply", message: "Choose authored apply or separate output."}]);
             if (options.format !== "json") throw new OptimizationInputError([{path: "format", message: "Only json is supported."}]);
             let appliedPreview: {review?: typeof review; evidence?: {request?: unknown}} | undefined;
