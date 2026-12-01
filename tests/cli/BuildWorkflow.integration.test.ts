@@ -385,6 +385,19 @@ describe("CLI workflow (integration): pokie build output passes validate/sim/rep
         }
     });
 
+    it("removes a generated package whose imported PAR metadata is npm-invalid", async () => {
+        const source = path.join(workDir, "invalid-par-source.blueprint.json");
+        const invalid = JSON.parse(fs.readFileSync(blueprintPath, "utf8")) as {info: {id: string; version: string}};
+        invalid.info.id = "Bad ID!";
+        invalid.info.version = "nope";
+        fs.writeFileSync(source, JSON.stringify(invalid, null, 4));
+        const par = path.join(workDir, "invalid.par.xlsx");
+
+        expect(await new ParCommand("1.3.0").run(["export", source, "--out", par])).toBe(0);
+        expect(await new BuildCommand("1.3.0").run([par, "--target", "tsPackage", "--out", outDir])).toBe(1);
+        expect(fs.existsSync(outDir)).toBe(false);
+    });
+
     it("--dry-run validates and previews the real example blueprint without creating --out at all", async () => {
         const logSpy = console.log as jest.Mock;
 

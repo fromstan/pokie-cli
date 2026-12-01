@@ -86,6 +86,34 @@ function describeTsPackageMetadataProblem(blueprint: GameBlueprint, projectRoot:
     return undefined;
 }
 
+// A build target may import/transform its source (PAR, package extraction) before generating package.json,
+// so a source-level Blueprint preflight cannot cover every route. Validate the actual published metadata
+// once and remove the newly-created invalid output rather than leave an unpublishable package behind.
+function describeGeneratedPackageMetadataProblem(outputPath: string, destinationExisted: boolean): string | undefined {
+    const packageJsonPath = path.join(outputPath, "package.json");
+    let parsed: {name?: unknown; version?: unknown};
+    try {
+        parsed = JSON.parse(fs.readFileSync(packageJsonPath, "utf-8")) as {name?: unknown; version?: unknown};
+    } catch {
+        return undefined;
+    }
+
+    const nameProblem = parsed.name !== undefined && (typeof parsed.name !== "string" || !isValidNpmPackageName(parsed.name));
+    const versionProblem = parsed.version !== undefined && (typeof parsed.version !== "string" || !isValidSemver(parsed.version));
+    if (!nameProblem && !versionProblem) return undefined;
+
+    const problem = nameProblem
+        ? `"name" ${JSON.stringify(parsed.name)} is not a valid npm package name`
+        : `"version" ${JSON.stringify(parsed.version)} is not valid semver`;
+    try {
+        fs.rmSync(outputPath, {recursive: true, force: true});
+        if (destinationExisted) fs.mkdirSync(outputPath, {recursive: true});
+    } catch {
+        return `Built package "${outputPath}" has invalid npm metadata (${problem}); it could not be removed automatically, so remove it manually and fix the source metadata.`;
+    }
+    return `Built package "${outputPath}" has invalid npm metadata (${problem}). The invalid output was removed; fix the source metadata and rebuild.`;
+}
+
 type PokieProjectForBuild = Pick<PokieProject, "type" | "rootPath">;
 type ScopeGeneratorSummary = {
     readonly strategy: string;
@@ -471,6 +499,7 @@ export class BuildCommand implements CliCommandHandling {
             return 0;
         }
 
+        const destinationExisted = fs.existsSync(out);
         let result: {readonly outputPath: string};
         try {
             result = await this.runWithArtifactLifecycle((lifecycle) => this.registry.executePlan(plan, project, out, lifecycle));
@@ -487,6 +516,14 @@ export class BuildCommand implements CliCommandHandling {
                 throw new Error(describeDestinationConflict("tsPackage", error.message));
             }
             throw error;
+        }
+
+        if (path.resolve(result.outputPath) === path.resolve(out)) {
+            const generatedMetadataProblem = describeGeneratedPackageMetadataProblem(result.outputPath, destinationExisted);
+            if (generatedMetadataProblem !== undefined) {
+                console.error(generatedMetadataProblem);
+                return 1;
+            }
         }
 
         // Reading provenance for the CLI summary happens only after the registry has produced the package;
@@ -538,6 +575,7 @@ export class BuildCommand implements CliCommandHandling {
             return 0;
         }
 
+        const destinationExisted = fs.existsSync(out);
         let result;
         try {
             result = await this.runWithArtifactLifecycle((lifecycle) => target === "stakeAdapter"
@@ -548,6 +586,14 @@ export class BuildCommand implements CliCommandHandling {
                 throw new Error(describeDestinationConflict(target, error.message));
             }
             throw error;
+        }
+
+        if (target === "tsPackage" && path.resolve(result.outputPath) === path.resolve(out)) {
+            const generatedMetadataProblem = describeGeneratedPackageMetadataProblem(result.outputPath, destinationExisted);
+            if (generatedMetadataProblem !== undefined) {
+                console.error(generatedMetadataProblem);
+                return 1;
+            }
         }
 
         console.log("Build summary:");
