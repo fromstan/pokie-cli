@@ -843,6 +843,33 @@ describe("ReportCommand outcome-source project routing", () => {
         logSpy.mockRestore();
     });
 
+    it("treats a malformed nested payout distribution as unavailable", async () => {
+        const report = {
+            rootPath: "/libraries/base",
+            descriptor: {kind: "native", streaming: true, limitations: []},
+            issues: [],
+            modes: [{
+                modeName: "base",
+                analysis: {rtp: 0.5, hitFrequency: 0.25, zeroWinFrequency: 0.75, variance: 0.1, standardDeviation: 0.3162, maxWin: 5, maxWinProbability: 0.1, payoutDistribution: null},
+            }],
+        } as unknown as OutcomeSourceProjectReport;
+        const command = new ReportCommand(
+            createStubReadFile({}),
+            undefined,
+            undefined,
+            stubProjectResolver(outcomeLibraryProject),
+            stubAnalyzer(report),
+        );
+        const logSpy = jest.spyOn(console, "log").mockImplementation(() => undefined);
+
+        await command.run(["/libraries/base", "--format", "markdown"]);
+
+        const printed = logSpy.mock.calls.map((call) => call[0]).join("\n");
+        expect(printed).toContain("analysis unavailable");
+        expect(printed).toContain("invalid payoutDistribution");
+        logSpy.mockRestore();
+    });
+
     it("labels capped-coverage outcome weights as sampled, never as exact", async () => {
         const report: OutcomeSourceProjectReport = {
             rootPath: "/libraries/sampled",

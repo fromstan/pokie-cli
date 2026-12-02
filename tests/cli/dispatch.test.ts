@@ -103,6 +103,18 @@ describe("dispatch error diagnostics", () => {
         ]);
     });
 
+    it("reports a missing project-file path even without a directory separator", async () => {
+        const printed: string[] = [];
+        jest.spyOn(console, "error").mockImplementation((message: unknown) => {
+            printed.push(String(message));
+        });
+
+        expect(await dispatch([], ["node", "pokie", "does-not-exist.json"])).toBe(1);
+        expect(printed).toEqual([
+            '"does-not-exist.json" does not exist or is not a POKIE project. Check the path, then run "pokie inspect <path>" or "pokie --help".',
+        ]);
+    });
+
     it("keeps command suggestions for a bare typo", async () => {
         const printed: string[] = [];
         jest.spyOn(console, "error").mockImplementation((message: unknown) => {

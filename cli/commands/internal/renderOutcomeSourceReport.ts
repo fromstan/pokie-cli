@@ -37,8 +37,28 @@ function analysisProblem(mode: OutcomeSourceProjectModeAnalysis): string | undef
     const raw = mode.analysis as unknown;
     if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return "the stored analysis is not an object";
     const analysis = raw as Record<string, unknown>;
-    const missing = ["rtp", "hitFrequency", "standardDeviation"].filter((key) => typeof analysis[key] !== "number" || !Number.isFinite(analysis[key] as number));
-    return missing.length === 0 ? undefined : `the stored analysis has missing or non-numeric ${missing.join(", ")}`;
+    const required = ["rtp", "hitFrequency", "standardDeviation"];
+    const missing = required.filter((key) => typeof analysis[key] !== "number" || !Number.isFinite(analysis[key] as number));
+    if (missing.length > 0) return `the stored analysis has missing or non-numeric ${missing.join(", ")}`;
+    const numericFields = ["zeroWinFrequency", "variance", "maxWin", "maxPayoutMultiplier", "maxWinProbability"];
+    const invalid = numericFields.filter((key) => analysis[key] !== undefined && (typeof analysis[key] !== "number" || !Number.isFinite(analysis[key] as number)));
+    if (invalid.length > 0) return `the stored analysis has non-numeric ${invalid.join(", ")}`;
+    const distribution = analysis.payoutDistribution;
+    if (distribution !== undefined) {
+        if (!Array.isArray(distribution)) return "the stored analysis has an invalid payoutDistribution";
+        const badBucket = distribution.some((bucket) => {
+            if (typeof bucket !== "object" || bucket === null || Array.isArray(bucket)) return true;
+            const record = bucket as Record<string, unknown>;
+            const probability = record.probability;
+            const validProbability = (typeof probability === "number" && Number.isFinite(probability)) ||
+                (typeof probability === "string" && probability.trim().length > 0);
+            return typeof record.payoutMultiplier !== "number" ||
+                !Number.isFinite(record.payoutMultiplier as number) ||
+                !validProbability;
+        });
+        if (badBucket) return "the stored analysis has an invalid payoutDistribution";
+    }
+    return undefined;
 }
 
 function hasSampledCoverage(report: OutcomeSourceProjectReport): boolean {

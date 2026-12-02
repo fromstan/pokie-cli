@@ -21,6 +21,8 @@ import {PromptAdapting} from "../wizard/PromptAdapting.js";
 import {ReadlinePromptAdapter} from "../wizard/ReadlinePromptAdapter.js";
 import {assertBlueprintJsonDestination} from "./internal/assertBlueprintImportDestination.js";
 import {assertNotSymlinkTarget} from "./internal/assertNotSymlinkTarget.js";
+import {canonicalPlannedPath} from "./internal/canonicalPlannedPath.js";
+import {pathEntryExists} from "./internal/pathEntryExists.js";
 import {createCommanderCliCommand, isCommanderHelpDisplay, translateCommanderError} from "./internal/CommanderCliAdapter.js";
 import {parseNonEmptyPathOption} from "./internal/parseNonEmptyPathOption.js";
 import {isValidNpmPackageName, isValidSemver} from "./internal/packageMetadataValidation.js";
@@ -175,6 +177,12 @@ export class EditCommand implements CliCommandHandling {
                 throw new Error(
                     `Cannot write the edited Blueprint to "${out}" because its folder "${outputDirectory}" ` +
                         "does not exist or is not a folder. Create it or choose a different --out path.",
+                );
+            }
+            if (canonicalPlannedPath(out) !== canonicalPlannedPath(blueprintPath) && pathEntryExists(out)) {
+                throw new Error(
+                    `Cannot write the edited Blueprint to "${out}" because that destination already exists. ` +
+                        "Choose a new unused --out path, or remove it first.",
                 );
             }
         }

@@ -328,6 +328,34 @@ describe("InitCommand", () => {
         }
     });
 
+    it("keeps a fresh scaffold when verification fails so it can be fixed", async () => {
+        const directory = fs.mkdtempSync(path.join(os.tmpdir(), "pokie-init-fresh-failure-"));
+        const runner: PackageCommandRunning = () => Promise.resolve({stdout: "", stderr: ""});
+        const invalidValidator = {
+            validate: () => Promise.resolve({
+                packageRoot: directory,
+                valid: false,
+                game: manifest,
+                errors: [{code: "pokie-game-missing-contract-methods", severity: "error", message: "not a POKIE game"}],
+                warnings: [],
+                suggestions: [],
+            }),
+        } as unknown as PokieGamePackageValidating;
+        const command = new InitCommand("1.3.0", new GamePackageMerger("1.3.0"), runner, invalidValidator, () => false, undefined, () => true);
+        const errorSpy = jest.spyOn(console, "error").mockImplementation(() => undefined);
+
+        try {
+            await expect(command.run([directory, "--yes"])).rejects.toThrow(/not a valid POKIE game/);
+            expect(fs.existsSync(path.join(directory, "package.json"))).toBe(true);
+            expect(fs.existsSync(path.join(directory, "tsconfig.json"))).toBe(true);
+            expect(fs.existsSync(path.join(directory, "src", "index.ts"))).toBe(true);
+            expect(errorSpy).not.toHaveBeenCalledWith(expect.stringContaining("restored the pre-init package.json"));
+        } finally {
+            errorSpy.mockRestore();
+            fs.rmSync(directory, {recursive: true, force: true});
+        }
+    });
+
     it("creates a .gitignore for generated dependency and build trees", async () => {
         const directory = fs.mkdtempSync(path.join(os.tmpdir(), "pokie-init-gitignore-"));
         const {command} = createCommand();

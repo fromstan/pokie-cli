@@ -50,7 +50,16 @@ function printUnknownCommand(input: string, commands: CliCommandHandling[]): voi
 // apparent shape: bare words still get command suggestions, while absolute, relative or nested paths
 // get a project-path diagnostic instead of "Unknown command".
 function looksLikeProjectPath(input: string): boolean {
-    return path.isAbsolute(input) || input.startsWith("./") || input.startsWith("../") || input.startsWith("~/") || input.includes(path.sep);
+    if (input.startsWith("-")) return false;
+    const lower = input.toLowerCase();
+    return path.isAbsolute(input) ||
+        input.startsWith("./") ||
+        input.startsWith("../") ||
+        input.startsWith("~/") ||
+        input.includes(path.sep) ||
+        lower.endsWith(".json") ||
+        lower.endsWith(".xlsx") ||
+        lower.endsWith(".wasm");
 }
 
 // The real top-level dispatch logic behind the `pokie` binary: resolve argv against the given

@@ -468,8 +468,10 @@ preserved mechanic invalid, the canonical validator reports the conflict instead
 that mechanic.
 
 `--out <file>` is a **Save As**: the result is always written there instead of overwriting `<blueprint>`, leaving the
-original file untouched. The destination question still shows `--out`'s value as its own default and still asks, but
-unlike every other question here it isn't actually editable — whatever it's answered, the file is written to `--out`.
+original file untouched. An explicit `--out` that already exists is refused (and is validated before the wizard
+runs), so a Save As never replaces an unrelated file. The destination question still shows `--out`'s value as its
+own default and still asks, but unlike every other question here it isn't actually editable — whatever it's
+answered, the file is written to `--out`.
 
 A blueprint whose reel weighting is a "generated" `reelStripGeneration` (see [`pokie reel
 generate`](#pokie-reel-generate-blueprintjson) and `docs/reel-strip-generation.md`) has that field carried through
@@ -1328,7 +1330,8 @@ has a `reelStrips` entry at that index, how many positions differ from it) and w
  optional way to persist the literal snapshot beside the authored Blueprint; PAR export and
  `pokie build --target parWorkbook` create their workbook snapshot automatically without changing the source.
 - `--out <file>` — write the resulting blueprint to a different path instead of overwriting `<blueprint.json>` in
- place (only meaningful together with `--apply`/`--write-reels`).
+ place (only meaningful together with `--apply`/`--write-reels`). An existing explicit `--out` file is refused;
+ remove it or choose a new path. Omitting `--out` keeps the documented in-place apply.
 - `--format json` — print the full per-reel result (`success`, `attemptsUsed`, `diagnostics`, `strip`) as JSON
  instead of the human-readable summary.
 
@@ -1832,8 +1835,9 @@ coming from the target directory itself:
 4. **Build** (`npm run build`, i.e. `tsc`, producing `dist/index.js`) and **verify** the result actually loads (the
  same check [`pokie validate`](#pokie-validate-project) runs) — skipped, along with step 3, by `--no-prepare`.
  A failed build exits non-zero with the printed issues and leaves the scaffold for a retry. If the build succeeds
- but verification fails because the existing source is not a POKIE game, POKIE restores the pre-init
- `package.json` and removes the files it created (dependency caches such as `node_modules` may remain).
+ but verification fails while merging into an existing project, POKIE restores the pre-init `package.json` and
+ removes the files it created (dependency caches such as `node_modules` may remain); a fresh directory keeps its
+ scaffold so it can be fixed and retried.
 
 `--no-install` keeps an existing local dependency tree; it cannot create one. On a directory with no
 `node_modules`, `pokie init --no-install` now refuses before writing the scaffold and points at either

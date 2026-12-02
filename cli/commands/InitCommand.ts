@@ -393,6 +393,7 @@ export class InitCommand implements CliCommandHandling {
             distExisted: fs.existsSync(path.join(projectRoot, "dist")),
             packageLockExisted: fs.existsSync(path.join(projectRoot, "package-lock.json")),
             srcExisted: fs.existsSync(path.join(projectRoot, "src")),
+            hadEntries: fs.existsSync(projectRoot) && fs.readdirSync(projectRoot).length > 0,
         };
         let scaffold: ScaffoldResult;
         try {
@@ -474,7 +475,11 @@ export class InitCommand implements CliCommandHandling {
             try {
                 await this.runVerifyPhase(projectRoot);
             } catch (error) {
-                this.rollbackFailedVerification(projectRoot, scaffold, beforePreparation);
+                // A fresh directory has no authored project to restore; keep its scaffold for the normal
+                // fix-and-retry workflow. Only a pre-existing package/source tree gets rolled back.
+                if (beforePreparation.hadEntries) {
+                    this.rollbackFailedVerification(projectRoot, scaffold, beforePreparation);
+                }
                 throw error;
             }
             controller.signal.throwIfAborted();
@@ -502,7 +507,13 @@ export class InitCommand implements CliCommandHandling {
     private rollbackFailedVerification(
         projectRoot: string,
         scaffold: ScaffoldResult,
-        before: {packageJson: string | undefined; distExisted: boolean; packageLockExisted: boolean; srcExisted: boolean},
+        before: {
+            packageJson: string | undefined;
+            distExisted: boolean;
+            packageLockExisted: boolean;
+            srcExisted: boolean;
+            hadEntries: boolean;
+        },
     ): void {
         const packageJsonPath = path.join(projectRoot, "package.json");
         try {

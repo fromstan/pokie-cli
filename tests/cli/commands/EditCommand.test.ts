@@ -110,6 +110,23 @@ describe("EditCommand", () => {
         expect(logSpy.mock.calls.flat().join("\n")).toContain("warning  package-metadata");
     });
 
+    it("refuses an existing explicit --out before running the wizard", async () => {
+        const directory = fs.mkdtempSync(path.join(os.tmpdir(), "pokie-edit-existing-out-"));
+        const output = path.join(directory, "existing.blueprint.json");
+        fs.writeFileSync(output, "sentinel");
+        const {command, wizardCalls} = createCommand({interactive: true, prompt: promptWith("y")});
+
+        try {
+            await expect(command.run(["sample.blueprint.json", "--out", output])).rejects.toThrow(
+                `Cannot write the edited Blueprint to "${output}" because that destination already exists.`,
+            );
+            expect(fs.readFileSync(output, "utf8")).toBe("sentinel");
+            expect(wizardCalls()).toBe(0);
+        } finally {
+            fs.rmSync(directory, {recursive: true, force: true});
+        }
+    });
+
     it("validates an explicit --out before running the wizard", async () => {
         const {command, wizardCalls} = createCommand({interactive: true, prompt: promptWith("y")});
 

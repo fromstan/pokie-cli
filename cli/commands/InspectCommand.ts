@@ -176,7 +176,11 @@ export class InspectCommand implements CliCommandHandling {
             return 'package.json declares no "pokie.entry" or "main" module';
         }
         const entryPath = path.resolve(project.rootPath, declared);
-        return fs.existsSync(entryPath) ? undefined : `declared entry "${declared}" does not exist`;
+        try {
+            return fs.statSync(entryPath).isFile() ? undefined : `declared entry "${declared}" is not a regular file`;
+        } catch {
+            return `declared entry "${declared}" does not exist`;
+        }
     }
 
     private async printOutcomeLibraryModes(project: Extract<PokieProject, {type: "outcomeLibrary"}>): Promise<void> {
