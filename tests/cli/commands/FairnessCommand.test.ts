@@ -57,6 +57,33 @@ describe("FairnessCommand --out diagnostics", () => {
         expect(writeFile).not.toHaveBeenCalled();
     });
 
+    it("names an output parent that cannot host a staging file", async () => {
+        const out = path.join(workDir, "commitment.json");
+        const writeFile = jest.fn(() => {
+            throw Object.assign(new Error("ENOENT: no such file or directory, mkdtemp '/proc/.pokie-report-XXXXXX'"), {code: "ENOENT"});
+        });
+        const log = jest.spyOn(console, "log").mockImplementation(() => undefined);
+        const command = new FairnessCommand(
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            () => ({schemaVersion: 1, algorithmVersion: "pokie-fairness-hmac-sha256-v1", serverSeedHash: "sha256:x", issuedAt: new Date().toISOString()}),
+            undefined,
+            () => "correct horse battery staple",
+            () => false,
+            writeFile,
+        );
+
+        try {
+            await expect(command.run(["seed-commit", "server-seed.txt", "--out", out])).rejects.toThrow(
+                `Could not create "${out}" because its parent folder is missing or cannot hold a temporary file.`,
+            );
+        } finally {
+            log.mockRestore();
+        }
+    });
+
     it("replaces a symlink itself on --overwrite without mutating its target", async () => {
         const seed = path.join(workDir, "server-seed.txt");
         fs.writeFileSync(seed, "correct horse battery staple");

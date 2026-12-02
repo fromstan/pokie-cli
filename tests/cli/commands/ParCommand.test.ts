@@ -298,6 +298,22 @@ describe("ParCommand", () => {
             expect(exporter.calledWith).toBeUndefined();
         });
 
+        it("names the requested workbook destination when its writer cannot stage a temp file", async () => {
+            const exporter: ParSheetExporting = {
+                exportToFile() {
+                    return Promise.reject(Object.assign(new Error('Cannot write "/proc/.game.par.xlsx.tmp-abc" (ENOENT).'), {
+                        code: "XLV_E_FILE_WRITE",
+                        details: {path: "/proc/.game.par.xlsx.tmp-abc", code: "ENOENT"},
+                    }));
+                },
+            };
+            const command = new ParCommand("1.3.0", createStubImporter({blueprint: fullBlueprint, provenance: undefined, issues: []}), exporter, () => rawBlueprint);
+
+            await expect(command.run(["export", "game.json", "--out", "/proc/game.par.xlsx"])).rejects.toThrow(
+                'Could not create "/proc/game.par.xlsx" because its parent folder is missing or cannot hold a temporary file.',
+            );
+        });
+
         it("refuses occupied and resolved Blueprint-alias outputs without changing either file", async () => {
             const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "pokie-par-command-export-conflict-test-"));
             const blueprintPath = path.join(workDir, "source.blueprint.json");

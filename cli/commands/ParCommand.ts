@@ -27,6 +27,7 @@ import {
 } from "@fromstan/pokie-core";
 import {CliCommandHandling} from "../CliCommandHandling.js";
 import {ensureArtifactDestinationParent} from "@fromstan/pokie-core";
+import {describeOutputDestinationError} from "../internal/describeOutputDestinationError.js";
 
 import {assertBlueprintImportDestination} from "./internal/assertBlueprintImportDestination.js";
 import {assertParWorkbookDestination} from "./internal/assertParWorkbookDestination.js";
@@ -50,6 +51,23 @@ function createCliImportCancellation(): {readonly signal: AbortSignal; readonly 
     const onCancel = () => controller.abort();
     process.once("SIGINT", onCancel);
     return {signal: controller.signal, cleanup: () => process.off("SIGINT", onCancel)};
+}
+
+// The workbook writer stages into `.<name>.tmp-<hex>` beside the destination and its own error names
+// that internal path. Translate the underlying filesystem code against the requested --out value so a
+// caller can act on the destination they actually chose.
+function describeParWorkbookWriteError(destination: string, error: unknown): Error {
+    const details = (error as {details?: {code?: unknown}} | null)?.details;
+    const code = typeof details?.code === "string" ? details.code : (error as {code?: unknown} | null)?.code;
+    if (code === "EEXIST") {
+        return new Error(
+            `Cannot write PAR workbook to "${destination}" because that destination already exists. ` +
+                "Choose a new unused --out path.",
+        );
+    }
+    const described = typeof code === "string" ? describeOutputDestinationError(destination, {code}) : undefined;
+    if (described !== undefined) return new Error(described);
+    return error instanceof Error ? error : new Error(String(error));
 }
 
 // One CLI verb ("pokie par <import|export>") rather than two top-level commands, matching how PAR
@@ -464,10 +482,13 @@ export class ParCommand implements CliCommandHandling {
             publish: async (read) => {
                 publication = undefined;
                 ensureArtifactDestinationParent(outPath);
-                const issues = await this.exporter.exportToFile(read.blueprint, outPath, blueprintPath, {signal, includeMath: true, onPublication: owned => {
-                    publication = owned;
-                }});
-                return issues;
+                try {
+                    return await this.exporter.exportToFile(read.blueprint, outPath, blueprintPath, {signal, includeMath: true, onPublication: owned => {
+                        publication = owned;
+                    }});
+                } catch (error) {
+                    throw describeParWorkbookWriteError(outPath, error);
+                }
             },
             rollback,
             cleanup: ({error}: {error?: unknown}) => error === undefined ? undefined : rollback(),

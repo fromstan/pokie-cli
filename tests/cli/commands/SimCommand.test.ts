@@ -397,6 +397,19 @@ describe("SimCommand", () => {
         (console.log as jest.Mock).mockRestore();
     });
 
+    it("names an unavailable output parent instead of leaking the staging directory", async () => {
+        const writeFile = jest.fn(() => {
+            throw Object.assign(new Error("ENOENT: no such file or directory, mkdtemp '/proc/.pokie-report-XXXXXX'"), {code: "ENOENT"});
+        });
+        const command = new SimCommand(() => Promise.resolve(createFakeGame(manifest)), writeFile);
+        const logSpy = jest.spyOn(console, "log").mockImplementation(() => undefined);
+
+        await expect(command.run(["./sample-slot", "--rounds", "3", "--out", "/proc/report.json"]))
+            .rejects.toThrow('Could not create "/proc/report.json" because its parent folder is missing or cannot hold a temporary file.');
+        expect(logSpy).not.toHaveBeenCalled();
+        logSpy.mockRestore();
+    });
+
     it("writes a machine-readable JSON report when --out is given", async () => {
         const writeFile = jest.fn();
         const command = new SimCommand(() => Promise.resolve(createFakeGame(manifest)), writeFile);

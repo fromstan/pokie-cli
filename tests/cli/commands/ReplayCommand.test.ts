@@ -179,6 +179,19 @@ describe("ReplayCommand", () => {
         logSpy.mockRestore();
     });
 
+    it("names an unavailable output parent instead of leaking ENOENT", async () => {
+        const writeFile = jest.fn(() => {
+            throw Object.assign(new Error("ENOENT: no such file or directory, open '/proc/replay.json'"), {code: "ENOENT", path: "/proc/replay.json"});
+        });
+        const command = new ReplayCommand(() => Promise.resolve(createFakeGame(manifest)), writeFile);
+        jest.spyOn(console, "log").mockImplementation(() => undefined);
+
+        await expect(command.run(["./sample-slot", "--seed", "demo", "--round", "3", "--out", "replay.json"]))
+            .rejects.toThrow('Could not create "replay.json" because its parent folder is missing or cannot hold a temporary file.');
+
+        (console.log as jest.Mock).mockRestore();
+    });
+
     it("writes the JSON replay artifact when --out is given", async () => {
         const writeFile = jest.fn();
         const command = new ReplayCommand(() => Promise.resolve(createFakeGame(manifest)), writeFile);

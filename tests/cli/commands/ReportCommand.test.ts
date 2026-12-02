@@ -510,6 +510,19 @@ describe("ReportCommand", () => {
         logSpy.mockRestore();
     });
 
+    it("names an unavailable output parent instead of leaking the staging directory", async () => {
+        const writeFile = jest.fn(() => {
+            throw Object.assign(new Error("ENOENT: no such file or directory, mkdtemp '/proc/.pokie-report-XXXXXX'"), {code: "ENOENT"});
+        });
+        const command = new ReportCommand(createStubReadFile({"sim.json": JSON.stringify(report)}), writeFile);
+        const logSpy = jest.spyOn(console, "log").mockImplementation(() => undefined);
+
+        await expect(command.run(["sim.json", "--out", "/proc/report.md"]))
+            .rejects.toThrow('Could not create "/proc/report.md" because its parent folder is missing or cannot hold a temporary file.');
+        expect(logSpy).not.toHaveBeenCalled();
+        logSpy.mockRestore();
+    });
+
     it("refuses to write a report over its own input JSON", async () => {
         const root = fs.mkdtempSync(path.join(os.tmpdir(), "report-self-output-"));
         const input = path.join(root, "sim.json");

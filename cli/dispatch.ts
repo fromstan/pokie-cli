@@ -1,6 +1,8 @@
 import {CliCommandHandling} from "./CliCommandHandling.js";
-import {BlueprintPreparationError, GamePackagePreparationError, describeDestinationFilesystemProblem} from "@fromstan/pokie-core";
+import {BlueprintPreparationError, GamePackagePreparationError} from "@fromstan/pokie-core";
 
+import {describeAtomicPublicationError} from "./internal/describeAtomicPublicationError.js";
+import {describeOutputDestinationError} from "./internal/describeOutputDestinationError.js";
 import {isTopLevelHelpRequest, isTopLevelVersionRequest, resolveCliInvocation} from "./resolveCliInvocation.js";
 import {buildUsageText} from "./usageText.js";
 
@@ -106,7 +108,8 @@ export async function dispatch(commands: CliCommandHandling[], argv: string[], v
         // actionable remedy here as the final safety net for commands that surface a raw Node error before their
         // own domain writer can translate it; unrelated errors keep their existing message unchanged.
         const failedPath = (error as {path?: unknown} | null)?.path;
-        const described = typeof failedPath === "string" ? describeDestinationFilesystemProblem(failedPath, error) : undefined;
+        const described = describeAtomicPublicationError(error) ??
+            (typeof failedPath === "string" ? describeOutputDestinationError(failedPath, error) : undefined);
         console.error(described ?? (error instanceof Error ? error.message : String(error)));
         // A BlueprintPreparationError's or GamePackagePreparationError's own "details" (a failed
         // "npm install"'s raw npm stderr) is deliberately never folded into the human-readable message

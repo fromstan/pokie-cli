@@ -41,6 +41,7 @@ import {
 import {CliCommandHandling} from "../CliCommandHandling.js";
 
 import {createCommanderCliCommand, isCommanderHelpDisplay, translateCommanderError} from "./internal/CommanderCliAdapter.js";
+import {describeOutputDestinationError} from "../internal/describeOutputDestinationError.js";
 import {parseNonEmptyPathOption} from "./internal/parseNonEmptyPathOption.js";
 import {writeOutputFileAtomically} from "./internal/writeOutputFile.js";
 
@@ -674,6 +675,8 @@ export class SimCommand implements CliCommandHandling {
         try {
             this.writeFile(file, contents);
         } catch (error) {
+            const described = describeOutputDestinationError(file, error);
+            if (described !== undefined) throw new Error(described);
             throw new Error(
                 `Could not write simulation report to "${file}": ${error instanceof Error ? error.message : String(error)}. ` +
                 "Choose an existing writable directory and try --out <file> again.",

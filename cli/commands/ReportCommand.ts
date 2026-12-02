@@ -23,6 +23,7 @@ import {
 import fs from "fs";
 import path from "path";
 import {CliCommandHandling} from "../CliCommandHandling.js";
+import {describeOutputDestinationError} from "../internal/describeOutputDestinationError.js";
 import {assertDestinationIsAFile} from "./internal/assertDestinationIsAFile.js";
 import {canonicalPlannedPath} from "./internal/canonicalPlannedPath.js";
 import {createCommanderCliCommand, isCommanderHelpDisplay, translateCommanderError} from "./internal/CommanderCliAdapter.js";
@@ -195,6 +196,8 @@ export class ReportCommand implements CliCommandHandling {
                     if ((error as NodeJS.ErrnoException | undefined)?.code === "EEXIST") {
                         throw new Error(`Cannot write report to "${out}" because that destination already exists. Choose a new unused --out path.`);
                     }
+                    const described = describeOutputDestinationError(out, error);
+                    if (described !== undefined) throw new Error(described);
                     throw new Error(
                         `Could not write report to "${out}": ${error instanceof Error ? error.message : String(error)}. ` +
                             "Choose an existing writable directory and try --out <file> again.",
@@ -266,6 +269,8 @@ export class ReportCommand implements CliCommandHandling {
             try {
                 this.writeFile(out, rendered);
             } catch (error) {
+                const described = describeOutputDestinationError(out, error);
+                if (described !== undefined) throw new Error(described);
                 throw new Error(
                     `Could not write report to "${out}": ${error instanceof Error ? error.message : String(error)}. ` +
                     "Choose an existing writable directory and try --out <file> again.",

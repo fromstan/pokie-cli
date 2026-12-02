@@ -24,6 +24,73 @@ describe("dispatch error diagnostics", () => {
         expect(printed).toEqual(['"/tmp/parent.json/child" is inside a file, not a folder. Choose a different file name or folder.']);
     });
 
+    it("names the requested destination when its atomic publication probe fails", async () => {
+        const error = Object.assign(new Error("ENOENT: no such file or directory, mkdir '/proc/.build.atomic-preflight-0123456789abcdef01234567'"), {
+            code: "ENOENT",
+            path: "/proc/.build.atomic-preflight-0123456789abcdef01234567",
+        });
+        const printed: string[] = [];
+        jest.spyOn(console, "error").mockImplementation((message: unknown) => {
+            printed.push(String(message));
+        });
+
+        expect(await dispatch([failingCommand(error)], ["node", "pokie", "build"])).toBe(1);
+        expect(printed).toEqual([
+            'Could not create "/proc/build" because its parent folder is missing or cannot hold a temporary file. ' +
+                "Create the parent folder or choose an existing writable folder.",
+        ]);
+    });
+
+    it("names the requested destination for a permission failure inside its publication probe", async () => {
+        const error = Object.assign(new Error("EACCES: permission denied, mkdir '/tmp/out/.stake.atomic-preflight-0123456789abcdef01234567'"), {
+            code: "EACCES",
+            path: "/tmp/out/.stake.atomic-preflight-0123456789abcdef01234567",
+        });
+        const printed: string[] = [];
+        jest.spyOn(console, "error").mockImplementation((message: unknown) => {
+            printed.push(String(message));
+        });
+
+        expect(await dispatch([failingCommand(error)], ["node", "pokie", "build"])).toBe(1);
+        expect(printed).toEqual([
+            'POKIE doesn\'t have permission to use "/tmp/out/stake". Choose a different location or fix its permissions.',
+        ]);
+    });
+
+    it("names the requested directory when a package staging sibling fails", async () => {
+        const error = Object.assign(new Error("ENOENT: no such file or directory, mkdir '/proc/nopkg.tmp-0123456789ab'"), {
+            code: "ENOENT",
+            path: "/proc/nopkg.tmp-0123456789ab",
+        });
+        const printed: string[] = [];
+        jest.spyOn(console, "error").mockImplementation((message: unknown) => {
+            printed.push(String(message));
+        });
+
+        expect(await dispatch([failingCommand(error)], ["node", "pokie", "build"])).toBe(1);
+        expect(printed).toEqual([
+            'Could not create "/proc/nopkg" because its parent folder is missing or cannot hold a temporary file. ' +
+                "Create the parent folder or choose an existing writable folder.",
+        ]);
+    });
+
+    it("names the requested file when a Blueprint staging sibling fails", async () => {
+        const error = Object.assign(new Error("ENOENT: no such file or directory, open '/proc/.game.json.staging-0123456789ab'"), {
+            code: "ENOENT",
+            path: "/proc/.game.json.staging-0123456789ab",
+        });
+        const printed: string[] = [];
+        jest.spyOn(console, "error").mockImplementation((message: unknown) => {
+            printed.push(String(message));
+        });
+
+        expect(await dispatch([failingCommand(error)], ["node", "pokie", "build"])).toBe(1);
+        expect(printed).toEqual([
+            'Could not create "/proc/game.json" because its parent folder is missing or cannot hold a temporary file. ' +
+                "Create the parent folder or choose an existing writable folder.",
+        ]);
+    });
+
     it("keeps an unrelated command failure unchanged", async () => {
         const printed: string[] = [];
         jest.spyOn(console, "error").mockImplementation((message: unknown) => {

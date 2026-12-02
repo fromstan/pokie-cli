@@ -36,6 +36,7 @@ import {OutcomeLibraryCommand} from "./OutcomeLibraryCommand.js";
 import {StakeEngineCommand} from "./StakeEngineCommand.js";
 import {ParCommand} from "./ParCommand.js";
 import {CliCommandHandling} from "../CliCommandHandling.js";
+import {describeOutputDestinationError} from "../internal/describeOutputDestinationError.js";
 import {createCommanderCliCommand, isCommanderHelpDisplay, translateCommanderError} from "./internal/CommanderCliAdapter.js";
 import {isValidNpmPackageName, isValidSemver} from "./internal/packageMetadataValidation.js";
 import {parseNonEmptyPathOption} from "./internal/parseNonEmptyPathOption.js";
@@ -584,6 +585,12 @@ export class BuildCommand implements CliCommandHandling {
         } catch (error) {
             if (error instanceof BuildConflictError) {
                 throw new Error(describeDestinationConflict(target, error.message));
+            }
+            // Workbook writers report their underlying filesystem code in `details` while naming the
+            // staging file in their message. Translate that code against the destination the caller asked for.
+            if (typeof (error as {details?: {code?: unknown}} | null)?.details?.code === "string") {
+                const described = describeOutputDestinationError(out, error);
+                if (described !== undefined) throw new Error(described);
             }
             throw error;
         }

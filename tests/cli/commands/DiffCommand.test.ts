@@ -149,6 +149,26 @@ describe("DiffCommand", () => {
         }
     });
 
+    it("names an unavailable output parent instead of leaking the staging directory", async () => {
+        const directory = fs.mkdtempSync(path.join(os.tmpdir(), "pokie-diff-output-error-"));
+        const left = path.join(directory, "left.json");
+        const right = path.join(directory, "right.json");
+        fs.writeFileSync(left, JSON.stringify(simulationReport()));
+        fs.writeFileSync(right, JSON.stringify(simulationReport()));
+        const writeFile = jest.fn(() => {
+            throw Object.assign(new Error("ENOENT: no such file or directory, mkdtemp '/proc/.pokie-diff-XXXXXX'"), {code: "ENOENT"});
+        });
+        const command = new DiffCommand(undefined, writeFile);
+        const logSpy = jest.spyOn(console, "log").mockImplementation(() => undefined);
+        try {
+            await expect(command.run([left, right, "--format", "json", "--out", "/proc/diff.json"]))
+                .rejects.toThrow('Could not create "/proc/diff.json" because its parent folder is missing or cannot hold a temporary file.');
+        } finally {
+            logSpy.mockRestore();
+            fs.rmSync(directory, {recursive: true, force: true});
+        }
+    });
+
     it("--quiet writes the diff without printing it and requires --out", async () => {
         const directory = fs.mkdtempSync(path.join(os.tmpdir(), "pokie-diff-quiet-"));
         const left = path.join(directory, "left.json");

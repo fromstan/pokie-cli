@@ -28,6 +28,7 @@ import {
 import fs from "fs";
 import path from "path";
 import {CliCommandHandling} from "../CliCommandHandling.js";
+import {describeOutputDestinationError} from "../internal/describeOutputDestinationError.js";
 
 import {createCommanderCliCommand, isCommanderHelpDisplay, translateCommanderError} from "./internal/CommanderCliAdapter.js";
 import {parseNonEmptyPathOption} from "./internal/parseNonEmptyPathOption.js";
@@ -178,7 +179,7 @@ export class ReplayCommand implements CliCommandHandling {
         const json = JSON.stringify(descriptor, null, 4);
 
         if (options.out) {
-            this.writeFile(options.out, json);
+            this.writeReplayOutput(options.out, json);
         }
 
         console.log(json);
@@ -236,7 +237,7 @@ export class ReplayCommand implements CliCommandHandling {
                 ...(canSerialize ? {stateAfter: state as unknown as Record<string, unknown>} : {}),
             };
             const json = JSON.stringify(descriptor, null, 4);
-            if (options.out) this.writeFile(options.out, json);
+            if (options.out) this.writeReplayOutput(options.out, json);
             console.log(json);
             // Keep stdout valid JSON (including for scripts) while naming the two different totals a reader sees.
             console.error(`Totals are cumulative through round ${options.round}; artifact.totalWin is round ${options.round} only.`);
@@ -321,12 +322,22 @@ export class ReplayCommand implements CliCommandHandling {
 
         const json = JSON.stringify(result.descriptor, null, 4);
         if (options.out) {
-            this.writeFile(options.out, json);
+            this.writeReplayOutput(options.out, json);
         }
 
         console.log(json);
         if (options.out) {
             console.log(`\nReplay written to "${options.out}".`);
+        }
+    }
+
+    private writeReplayOutput(out: string, json: string): void {
+        try {
+            this.writeFile(out, json);
+        } catch (error) {
+            const described = describeOutputDestinationError(out, error);
+            if (described !== undefined) throw new Error(described);
+            throw error;
         }
     }
 
