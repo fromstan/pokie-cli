@@ -4378,6 +4378,8 @@ entire `pokie optimize` JSON output as `review.json` (not just its nested `revie
 is optional. Pass `--policy request.json` as well only when `--apply` points at a bare `{review}` object.
 The latter reruns the request and checks reviewed source, request and candidate revisions before
 committing. Changed locks/source/policy require another review; `--apply` cannot combine with `--out`.
+A mathematically no-op candidate is reported with an `apply` diagnostic and leaves the authored source
+byte-identical instead of materializing default reel sources or reformatting it.
 Exit codes remain success/attained 0, operational failure 1, infeasible 2, invalid 3, unsupported 4,
 exhausted 5, SIGINT cancellation 6 and inconclusive 7. See [optimization](https://github.com/fromstan/pokie-core/blob/develop/docs/optimization.md) for the six
 conditional connectors, author opt-in, confidence results, apply rollback and restart limits.

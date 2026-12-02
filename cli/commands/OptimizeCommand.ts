@@ -206,8 +206,21 @@ export class OptimizeCommand implements CliCommandHandling {
                     try {
                         if (options.apply) {
                             if (approved?.candidateRevision !== candidate.revision || approved?.executableRevision !== candidate.executableRevision) throw new Error("Candidate or executable dependencies differ from reviewed preview; review again.");
-                            const output = await this.service["apply"](candidate, request, {signal: controller.signal});
-                            result = {...result, candidate: undefined, output: {path: output, type: candidate.type, revision: projectRevision({type: candidate.type, rootPath: output})}};
+                            const noOp = result.evidence?.definitionDiff?.status === "identical" ||
+                                (result.evidence?.diff !== undefined && result.evidence.diff.every((change) => change.before === change.after));
+                            if (noOp) {
+                                result = {
+                                    ...result,
+                                    candidate: undefined,
+                                    diagnostics: [...result.diagnostics, {
+                                        path: "apply",
+                                        message: "No mathematical change; the authored source was left unchanged.",
+                                    }],
+                                };
+                            } else {
+                                const output = await this.service["apply"](candidate, request, {signal: controller.signal});
+                                result = {...result, candidate: undefined, output: {path: output, type: candidate.type, revision: projectRevision({type: candidate.type, rootPath: output})}};
+                            }
                         } else if (options.out) {
                             const output = await this.service.publish(candidate, request, options.out, {
                                 signal: controller.signal,
