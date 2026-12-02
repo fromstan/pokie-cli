@@ -8,3 +8,4 @@ export * from "./StudioServerOptions.js";
 export * from "./blueprint/StudioBlueprintService.js";
 export * from "./home/StudioHomeService.js";
 export * from "./loadStudioGame.js";
+export * from "./build/artifactBuildJobRoute.js";
