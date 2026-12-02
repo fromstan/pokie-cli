@@ -25,6 +25,7 @@ import {
 import {ensureSession, restoreSession} from "./sessionFlow.js";
 import {clearSessionId, StorageLike} from "./sessionStorage.js";
 import {bindSessionControls, readSessionControlValue} from "./sessionControls.js";
+import {completeWholeRound} from "./wholeRound.js";
 import type {SessionResponse} from "./types.js";
 
 type Elements = {
@@ -379,23 +380,39 @@ async function boot(elements: Elements, fetchImpl: FetchLike, preferredSessionId
                 (parsed.bet !== undefined && (!Number.isFinite(parsed.bet) || parsed.bet < 0)) ||
                 (parsed.mode !== undefined && typeof parsed.mode !== "string")) throw new Error("Invalid retained round identity; restore the original payload before settlement.");
             pendingRound = parsed;
+            // Older builds could retain a composite request. The client now finishes a whole round
+            // through the stepwise endpoint, so never replay the fragile composite request.
+            if (pendingRound.delivery === "composite") pendingRound = {...pendingRound, delivery: "stepwise"};
         }
         let submissionRunning = false;
         const attemptSpin = (): void => {
             if (submissionRunning) return;
             submissionRunning = true;
+            const requestedDelivery = elements.roundDelivery?.value === "composite" ? "composite" : "stepwise";
             if (!pendingRound) {
                 const requestId = createRoundIdentity();
                 const progress = current.logicalRound;
-                const delivery = elements.roundDelivery?.value === "composite" ? "composite" : "stepwise";
                 if (!current.logicalRoundDeliverySupported) pendingRound = {requestId, bet: selectedBet, mode: selectedMode};
-                else if (progress?.status === "pending") pendingRound = {requestId, delivery, continuation: {roundId: progress.roundId, cursor: progress.cursor}};
-                else pendingRound = {requestId, roundId: requestId, delivery, bet: selectedBet, mode: selectedMode};
+                else if (progress?.status === "pending") pendingRound = {requestId, delivery: "stepwise", continuation: {roundId: progress.roundId, cursor: progress.cursor}};
+                else pendingRound = {requestId, roundId: requestId, delivery: "stepwise", bet: selectedBet, mode: selectedMode};
             }
             window.localStorage.setItem(pendingKey, JSON.stringify(pendingRound));
             elements.spinButton.disabled = true;
             spin(fetchImpl, apiBaseUrl, current.sessionId, pendingRound.requestId, pendingRound.bet, pendingRound.mode, undefined, {delivery: pendingRound.delivery, roundId: pendingRound.roundId, continuation: pendingRound.continuation})
-                .then((response) => {
+                .then(async (response) => {
+                    if (generation !== bootGeneration) {
+                        return;
+                    }
+                    if (requestedDelivery === "composite" && response.logicalRound?.status === "pending") {
+                        response = await completeWholeRound(response, async (continuation) => {
+                            const requestId = createRoundIdentity();
+                            pendingRound = {requestId, delivery: "stepwise", continuation};
+                            window.localStorage.setItem(pendingKey, JSON.stringify(pendingRound));
+                            const next = await spin(fetchImpl, apiBaseUrl, current.sessionId, requestId, undefined, undefined, undefined, {delivery: "stepwise", continuation});
+                            if (generation !== bootGeneration) throw new Error("This session was replaced while the whole round was finishing.");
+                            return next;
+                        });
+                    }
                     if (generation !== bootGeneration) {
                         return;
                     }
