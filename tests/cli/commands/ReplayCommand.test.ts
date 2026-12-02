@@ -192,6 +192,20 @@ describe("ReplayCommand", () => {
         (console.log as jest.Mock).mockRestore();
     });
 
+    it("explains that a seed-forward descriptor is not an audit recording", async () => {
+        const recording = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "pokie-replay-recording-")), "replay.json");
+        fs.writeFileSync(recording, JSON.stringify({auditStatus: "seed-forward", auditUnavailableReason: "no audit captured"}));
+        const command = new ReplayCommand(() => Promise.resolve(createFakeGame(manifest)));
+
+        try {
+            await expect(command.run(["./sample-slot", "--recording", recording])).rejects.toThrow(
+                /does not contain a complete audit envelope.*auditStatus: "seed-forward".*rerun with --seed\/--round/,
+            );
+        } finally {
+            fs.rmSync(path.dirname(recording), {recursive: true, force: true});
+        }
+    });
+
     it("writes the JSON replay artifact when --out is given", async () => {
         const writeFile = jest.fn();
         const command = new ReplayCommand(() => Promise.resolve(createFakeGame(manifest)), writeFile);

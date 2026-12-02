@@ -13,6 +13,7 @@ import {CliCommandHandling} from "../CliCommandHandling.js";
 import {ParCommand} from "./ParCommand.js";
 import {StakeEngineCommand} from "./StakeEngineCommand.js";
 import {assertBlueprintImportDestination} from "./internal/assertBlueprintImportDestination.js";
+import {assertNoSymlinkedExchangeFiles} from "./internal/assertNoSymlinkedExchangeFiles.js";
 import {createCommanderCliCommand, isCommanderHelpDisplay, translateCommanderError} from "./internal/CommanderCliAdapter.js";
 import {parseNonEmptyPathOption} from "./internal/parseNonEmptyPathOption.js";
 
@@ -83,6 +84,10 @@ export class ImportCommand implements CliCommandHandling {
         if (source === undefined || (source.type !== "parWorkbook" && source.type !== "stakeAdapter")) {
             throw new Error(`"${options.input}" is not a recognized PAR workbook or POKIE-produced Stake Engine export. ${USAGE}`);
         }
+        assertNoSymlinkedExchangeFiles(
+            source.rootPath,
+            source.type === "parWorkbook" ? "PAR workbook" : "Stake Engine export",
+        );
         // Import owns an explicit planner operation rather than reusing a
         // same-kind build plan as a guard.  PAR creates a Blueprint and Stake
         // creates an Outcome Library; neither operation advertises a reverse
@@ -98,10 +103,13 @@ export class ImportCommand implements CliCommandHandling {
         if (source.type === "parWorkbook") {
             assertBlueprintImportDestination(destination);
             const prepared = await this.registry.preparePlan(source, "blueprint", {destinationPath: destination});
-            if (prepared.status !== "planned") throw new Error(prepared.diagnostic?.message ?? "PAR import could not be planned.");
-            await this.registry.validate("blueprint", source, prepared);
+            if (prepared.status === "unavailable") throw new Error(prepared.diagnostic?.message ?? "PAR import could not be planned.");
             if (options.dryRun) {
+                if (prepared.status === "planned") await this.registry.validate("blueprint", source, prepared);
                 console.log(`Dry run -- would import PAR workbook "${source.rootPath}" to "${destination}" (file destination). No files written.`);
+                if (prepared.status === "conflict") {
+                    console.log(`Note: a real import would refuse this occupied destination; remove it or choose a new --out path first.`);
+                }
                 console.log(`Conversion plan: ${prepared.steps.map((step) => `${step.choice} ${step.kind}`).join(" → ")}.`);
                 console.log(`Final destination: ${prepared.target.canonicalLocation ?? destination} (${prepared.preflight.destinationKind}).`);
                 for (const step of prepared.steps) console.log(`Intermediate: ${step.choice} ${step.output.kind}${step.output.canonicalLocation === undefined ? "" : ` at ${step.output.canonicalLocation}`}.`);
@@ -111,6 +119,8 @@ export class ImportCommand implements CliCommandHandling {
                 if (prepared.preflight.losses.length > 0) console.log(`Data boundary: ${prepared.preflight.losses.join(" ")}`);
                 return 0;
             }
+            if (prepared.status !== "planned") throw new Error(prepared.diagnostic?.message ?? "PAR import could not be planned.");
+            await this.registry.validate("blueprint", source, prepared);
             const controller = new AbortController();
             const onCancel = () => controller.abort();
             process.once("SIGINT", onCancel);

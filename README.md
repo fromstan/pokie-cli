@@ -1,8 +1,17 @@
-# POKIE CLI
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/fromstan/pokie/master/docs/assets/brand/pokie-logo-dark.png">
+    <img src="https://raw.githubusercontent.com/fromstan/pokie/master/docs/assets/brand/pokie-logo.png" alt="POKIE" width="280">
+  </picture>
+</p>
 
-[![npm version](https://img.shields.io/npm/v/@fromstan/pokie-cli?label=npm)](https://www.npmjs.com/package/@fromstan/pokie-cli)
-[![license](https://img.shields.io/npm/l/@fromstan/pokie-cli.svg)](LICENSE)
-[![node](https://img.shields.io/node/v/@fromstan/pokie-cli)](https://www.npmjs.com/package/@fromstan/pokie-cli)
+<h1 align="center">POKIE CLI</h1>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/@fromstan/pokie-cli"><img src="https://img.shields.io/npm/v/@fromstan/pokie-cli?label=npm" alt="npm version"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/npm/l/@fromstan/pokie-cli.svg" alt="license"></a>
+  <a href="https://www.npmjs.com/package/@fromstan/pokie-cli"><img src="https://img.shields.io/node/v/@fromstan/pokie-cli" alt="node"></a>
+</p>
 
 The `pokie` command line: create, build, validate, simulate, replay and inspect video-slot games, or
 open the local Studio.
@@ -24,6 +33,15 @@ In a project:
 npm install @fromstan/pokie-cli
 npx pokie --help
 ```
+
+For a one-off run without installing, use the scoped package name:
+
+```bash
+npx @fromstan/pokie-cli --help
+```
+
+A bare `npx pokie` in an empty directory can resolve the unrelated legacy unscoped
+`pokie` package instead; install `@fromstan/pokie-cli` first or use the scoped name.
 
 ## What it does
 

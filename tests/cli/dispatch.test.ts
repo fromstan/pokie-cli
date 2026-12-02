@@ -91,6 +91,29 @@ describe("dispatch error diagnostics", () => {
         ]);
     });
 
+    it("reports a missing path as a project-path problem instead of an unknown command", async () => {
+        const printed: string[] = [];
+        jest.spyOn(console, "error").mockImplementation((message: unknown) => {
+            printed.push(String(message));
+        });
+
+        expect(await dispatch([], ["node", "pokie", "/tmp/does-not-exist"])).toBe(1);
+        expect(printed).toEqual([
+            '"/tmp/does-not-exist" does not exist or is not a POKIE project. Check the path, then run "pokie inspect <path>" or "pokie --help".',
+        ]);
+    });
+
+    it("keeps command suggestions for a bare typo", async () => {
+        const printed: string[] = [];
+        jest.spyOn(console, "error").mockImplementation((message: unknown) => {
+            printed.push(String(message));
+        });
+        const build = {getName: () => "build", run: () => Promise.resolve(0)} as unknown as CliCommandHandling;
+
+        expect(await dispatch([build], ["node", "pokie", "buil"])).toBe(1);
+        expect(printed).toEqual(["Unknown command \"buil\". Did you mean `build`? Run `pokie build --help` for usage."]);
+    });
+
     it("keeps an unrelated command failure unchanged", async () => {
         const printed: string[] = [];
         jest.spyOn(console, "error").mockImplementation((message: unknown) => {

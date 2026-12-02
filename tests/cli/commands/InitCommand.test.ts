@@ -286,7 +286,106 @@ describe("InitCommand", () => {
         });
     });
 
+    it("restores a generic project when verification fails", async () => {
+        const directory = fs.mkdtempSync(path.join(os.tmpdir(), "pokie-init-rollback-"));
+        const packageJsonPath = path.join(directory, "package.json");
+        const sourcePath = path.join(directory, "src", "index.ts");
+        const originalPackage = JSON.stringify({name: "generic-app", version: "1.0.0"});
+        fs.writeFileSync(packageJsonPath, originalPackage);
+        fs.mkdirSync(path.join(directory, "src"));
+        fs.writeFileSync(sourcePath, 'export function hello(): string { return "hello"; }\n');
+        const runner: PackageCommandRunning = (_command, args, cwd) => {
+            if (args[0] === "run") {
+                fs.mkdirSync(path.join(cwd, "dist"));
+                fs.writeFileSync(path.join(cwd, "dist", "index.js"), "compiled\n");
+            }
+            return Promise.resolve({stdout: "", stderr: ""});
+        };
+        const invalidValidator = {
+            validate: () => Promise.resolve({
+                packageRoot: directory,
+                valid: false,
+                game: manifest,
+                errors: [{code: "pokie-game-missing-contract-methods", severity: "error", message: "not a POKIE game"}],
+                warnings: [],
+                suggestions: [],
+            }),
+        } as unknown as PokieGamePackageValidating;
+        const command = new InitCommand("1.3.0", new GamePackageMerger("1.3.0"), runner, invalidValidator, () => false, undefined, () => true);
+        const errorSpy = jest.spyOn(console, "error").mockImplementation(() => undefined);
+
+        try {
+            await expect(command.run([directory, "--yes"])).rejects.toThrow(/not a valid POKIE game/);
+            expect(fs.readFileSync(packageJsonPath, "utf-8")).toBe(originalPackage);
+            expect(fs.readFileSync(sourcePath, "utf-8")).toContain("export function hello");
+            expect(fs.existsSync(path.join(directory, "tsconfig.json"))).toBe(false);
+            expect(fs.existsSync(path.join(directory, "README.md"))).toBe(false);
+            expect(fs.existsSync(path.join(directory, "dist"))).toBe(false);
+            expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("restored the pre-init package.json"));
+        } finally {
+            errorSpy.mockRestore();
+            fs.rmSync(directory, {recursive: true, force: true});
+        }
+    });
+
+    it("creates a .gitignore for generated dependency and build trees", async () => {
+        const directory = fs.mkdtempSync(path.join(os.tmpdir(), "pokie-init-gitignore-"));
+        const {command} = createCommand();
+
+        try {
+            expect(await command.run([directory, "--no-prepare"])).toBe(0);
+            expect(fs.readFileSync(path.join(directory, ".gitignore"), "utf-8")).toBe("node_modules/\ndist/\n");
+        } finally {
+            fs.rmSync(directory, {recursive: true, force: true});
+        }
+    });
+
+    it("does not overwrite an existing .gitignore", async () => {
+        const directory = fs.mkdtempSync(path.join(os.tmpdir(), "pokie-init-gitignore-existing-"));
+        fs.writeFileSync(path.join(directory, ".gitignore"), "custom\n");
+        const {command} = createCommand();
+
+        try {
+            expect(await command.run([directory, "--no-prepare"])).toBe(0);
+            expect(fs.readFileSync(path.join(directory, ".gitignore"), "utf-8")).toBe("custom\n");
+        } finally {
+            fs.rmSync(directory, {recursive: true, force: true});
+        }
+    });
+
+    it("warns when an existing project declares a non-npm package manager", async () => {
+        const directory = fs.mkdtempSync(path.join(os.tmpdir(), "pokie-init-package-manager-"));
+        fs.writeFileSync(path.join(directory, "package.json"), JSON.stringify({name: "pnpm-app", version: "1.0.0", packageManager: "pnpm@9.15.0"}));
+        const {command} = createCommand();
+        const errorSpy = jest.spyOn(console, "error").mockImplementation(() => undefined);
+
+        try {
+            expect(await command.run([directory])).toBe(0);
+            expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('declares packageManager "pnpm@9.15.0"'));
+            expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("pokie init prepares with npm"));
+        } finally {
+            errorSpy.mockRestore();
+            fs.rmSync(directory, {recursive: true, force: true});
+        }
+    });
+
     describe("option parsing", () => {
+        it.each(["--package-name", "--game-id", "--game-name", "--version"])(
+            "rejects an explicitly empty value for %s instead of falling back to a default",
+            async (flag) => {
+                const {command, merger} = createCommand();
+                const errorSpy = jest.spyOn(console, "error").mockImplementation(() => undefined);
+
+                try {
+                    expect(await command.run(["project", flag, ""])).toBe(1);
+                    expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining(`${flag} requires a non-empty value.`));
+                    expect(merger.calledWith).toBeUndefined();
+                } finally {
+                    errorSpy.mockRestore();
+                }
+            },
+        );
+
         it.each(["--package-name", "--game-id", "--game-name", "--version"])(
             "reports a missing value for %s instead of calling it an unknown option",
             async (flag) => {

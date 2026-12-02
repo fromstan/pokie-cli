@@ -3,6 +3,7 @@ import {jsonHash, projectRevision} from "@fromstan/pokie-core";
 import {OptimizationCancelledError} from "@fromstan/pokie-core";
 import {BuildCancelledError} from "@fromstan/pokie-core";
 import fs from "fs";
+import path from "path";
 import {Command} from "commander";
 import type {CliCommandHandling} from "../CliCommandHandling.js";
 import {ProjectTargetResolver} from "@fromstan/pokie-core";
@@ -118,6 +119,7 @@ export class OptimizeCommand implements CliCommandHandling {
             else {
                 const approved = options.apply ? appliedPreview?.review as typeof review : undefined;
                 if (options.apply && (!approved || approved.sourcePath !== project.rootPath || approved.sourceRevision !== projectRevision(project) || approved.requestRevision !== jsonHash(request))) throw new Error("Reviewed source or policy changed; run a fresh preview.");
+                if (options.out !== undefined) this.assertOutputDestinationIsNew(project, options.out);
                 const optimizationRequest = request as OptimizationRequest;
                 const domainSize = optimizationRequest.policy.tunables.reduce(
                     (total, field) => total * BigInt(field.values.length),
@@ -272,6 +274,37 @@ export class OptimizeCommand implements CliCommandHandling {
         console.log(JSON.stringify({...result, ...(review ? {review} : {})}));
         return OPTIMIZATION_EXIT_CODES[result.status];
     }
+    private assertOutputDestinationIsNew(project: PokieProject, out: string): void {
+        const expectedExtension = project.type === "blueprint"
+            ? ".json"
+            : project.type === "parWorkbook"
+                ? ".xlsx"
+                : project.type === "wasm"
+                    ? ".wasm"
+                    : undefined;
+        if (expectedExtension !== undefined && path.extname(out).toLowerCase() !== expectedExtension) {
+            throw new OptimizationInputError([{
+                path: "out",
+                message: `--out for a ${project.type} candidate must be a file ending in "${expectedExtension}"; "${out}" does not.`,
+            }]);
+        }
+        try {
+            const stats = fs.lstatSync(out);
+            if (stats.isSymbolicLink()) {
+                throw new OptimizationInputError([{path: "out", message: `"${out}" is a symbolic link; choose a real new or empty destination.`}]);
+            }
+            if (stats.isFile()) {
+                throw new OptimizationInputError([{path: "out", message: `"${out}" already exists; choose a new or empty destination.`}]);
+            }
+            if (stats.isDirectory() && fs.readdirSync(out).length > 0) {
+                throw new OptimizationInputError([{path: "out", message: `"${out}" is a non-empty directory; choose a new or empty destination.`}]);
+            }
+        } catch (error) {
+            if (error instanceof OptimizationInputError) throw error;
+            if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+        }
+    }
+
     private command(): Command {
         return createCommanderCliCommand("optimize")
             .description(this.getDescription())

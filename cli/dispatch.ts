@@ -1,5 +1,6 @@
 import {CliCommandHandling} from "./CliCommandHandling.js";
 import {BlueprintPreparationError, GamePackagePreparationError} from "@fromstan/pokie-core";
+import path from "path";
 
 import {describeAtomicPublicationError} from "./internal/describeAtomicPublicationError.js";
 import {describeOutputDestinationError} from "./internal/describeOutputDestinationError.js";
@@ -45,6 +46,13 @@ function printUnknownCommand(input: string, commands: CliCommandHandling[]): voi
     console.error(`Unknown command ${JSON.stringify(input)}. ${nextStep}`);
 }
 
+// A missing path is a project/path problem, not a typo'd command. Keep the distinction to the token's
+// apparent shape: bare words still get command suggestions, while absolute, relative or nested paths
+// get a project-path diagnostic instead of "Unknown command".
+function looksLikeProjectPath(input: string): boolean {
+    return path.isAbsolute(input) || input.startsWith("./") || input.startsWith("../") || input.startsWith("~/") || input.includes(path.sep);
+}
+
 // The real top-level dispatch logic behind the `pokie` binary: resolve argv against the given
 // commands (see resolveCliInvocation for the full precedence), run the matched command, and map
 // its result/thrown error to a process exit code. cli/pokie.ts's run() is a thin wrapper around
@@ -87,7 +95,12 @@ export async function dispatch(commands: CliCommandHandling[], argv: string[], v
         commands.map((candidate) => candidate.getName()),
     );
     if (!invocation) {
-        printUnknownCommand(argv[2], commands);
+        const requested = argv[2];
+        if (requested !== undefined && looksLikeProjectPath(requested)) {
+            console.error(`"${requested}" does not exist or is not a POKIE project. Check the path, then run "pokie inspect <path>" or "pokie --help".`);
+            return 1;
+        }
+        printUnknownCommand(requested, commands);
         return 1;
     }
 

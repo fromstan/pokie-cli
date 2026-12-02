@@ -169,9 +169,37 @@ export class ReplayCommand implements CliCommandHandling {
         let descriptor;
         try {
             if (options.recording) {
-                const recording: unknown = JSON.parse(fs.readFileSync(options.recording, "utf-8"));
-                validateAuditReplayDescriptor(recording, game);
-                descriptor = new ReplayRecorder().replay(game, recording.audit);
+                let recording: unknown;
+                try {
+                    recording = JSON.parse(fs.readFileSync(options.recording, "utf-8"));
+                } catch (error) {
+                    throw new Error(
+                        `Cannot read replay recording "${options.recording}": ${error instanceof Error ? error.message : String(error)}. ` +
+                            "Choose a readable JSON replay recording and retry.",
+                    );
+                }
+                const auditStatus = typeof recording === "object" && recording !== null && !Array.isArray(recording)
+                    ? (recording as Record<string, unknown>).auditStatus
+                    : undefined;
+                if (typeof recording !== "object" || recording === null || Array.isArray(recording) || !("audit" in recording)) {
+                    throw new Error(
+                        `"${options.recording}" does not contain a complete audit envelope` +
+                            (typeof auditStatus === "string" ? ` (auditStatus: "${auditStatus}")` : "") +
+                            ". A seed-forward replay descriptor cannot be used with --recording; export a recorded audit round, or rerun with --seed/--round.",
+                    );
+                }
+                try {
+                    validateAuditReplayDescriptor(recording, game);
+                    descriptor = new ReplayRecorder().replay(game, recording.audit);
+                } catch (error) {
+                    const detail = error instanceof Error
+                        ? error.message.replace(/^audit-structure at \$:\s*(?:InvalidJsonValueError:\s*)?/, "")
+                        : String(error);
+                    throw new Error(
+                        `"${options.recording}" is not a valid audit recording: ${detail}. ` +
+                            "Export a complete recorded audit round, or rerun with --seed/--round.",
+                    );
+                }
             } else descriptor = this.recorder.record({game, seed: options.seed, round: options.round, unit: options.unit, betModeId: options.mode});
         } finally {
             await releasePokieGame(game);

@@ -4,6 +4,7 @@ import path from "path";
 import {OutcomeSourceCommand} from "../../../cli/commands/OutcomeSourceCommand.js";
 import type {OutcomeSourceProjectAnalyzing} from "@fromstan/pokie-core";
 import type {OutcomeSourceSampleResult} from "@fromstan/pokie-core";
+import {PROJECT_TYPE_CAPABILITIES} from "@fromstan/pokie-core";
 
 describe("OutcomeSourceCommand sample mode default", () => {
     let directory: string;
@@ -18,6 +19,19 @@ describe("OutcomeSourceCommand sample mode default", () => {
     afterEach(() => {
         fs.rmSync(directory, {recursive: true, force: true});
         logSpy.mockRestore();
+    });
+
+    it("explains that a game package is not an outcome source instead of asking for --mode", async () => {
+        const command = new OutcomeSourceCommand(
+            {resolve: () => Promise.resolve({type: "tsPackage", rootPath: directory, capabilities: PROJECT_TYPE_CAPABILITIES.tsPackage, provenance: "test"})} as never,
+            {analyze: jest.fn()} as unknown as OutcomeSourceProjectAnalyzing,
+            jest.fn() as never,
+        );
+
+        const error = await command.run(["sample", directory, "--seed", "demo"]).catch((cause: unknown) => cause);
+        expect(error).toBeInstanceOf(Error);
+        expect((error as Error).message).not.toContain("--mode is required");
+        expect((error as Error).message).toMatch(/outcome|sample/i);
     });
 
     it("uses the sole declared mode when --mode is omitted", async () => {

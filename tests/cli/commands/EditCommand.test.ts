@@ -96,6 +96,29 @@ describe("EditCommand", () => {
         expect(prompt.closed).toBe(true);
     });
 
+    it("warns when the edited metadata is not npm-safe", async () => {
+        const {command} = createCommand({
+            interactive: true,
+            prompt: promptWith("y"),
+            wizardRun: () => Promise.resolve({
+                blueprint: {...blueprint, info: {...blueprint.info, id: "Bad ID", version: "not-semver"}},
+                outDir: "edited.blueprint.json",
+            }),
+        });
+
+        expect(await command.run(["sample.blueprint.json", "--out", "edited.blueprint.json"])).toBe(0);
+        expect(logSpy.mock.calls.flat().join("\n")).toContain("warning  package-metadata");
+    });
+
+    it("validates an explicit --out before running the wizard", async () => {
+        const {command, wizardCalls} = createCommand({interactive: true, prompt: promptWith("y")});
+
+        await expect(command.run(["sample.blueprint.json", "--out", "missing/edited.json"])).rejects.toThrow(
+            'Cannot write the edited Blueprint to "missing/edited.json" because its folder "missing" does not exist',
+        );
+        expect(wizardCalls()).toBe(0);
+    });
+
     it("names a missing --out folder instead of leaking the atomic writer's ENOENT", async () => {
         const writeFile = jest.fn(() => Promise.resolve());
         const {command} = createCommand({interactive: true, prompt: promptWith("y"), writeFile});

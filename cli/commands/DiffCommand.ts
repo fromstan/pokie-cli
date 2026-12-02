@@ -29,6 +29,7 @@ import {createCommanderCliCommand, isCommanderHelpDisplay, translateCommanderErr
 import {parseNonEmptyPathOption} from "./internal/parseNonEmptyPathOption.js";
 
 import {isSimulationReport} from "./internal/isSimulationReport.js";
+import {assertSupportedSimulationReport} from "./internal/assertSupportedSimulationReport.js";
 import {recognizeStandaloneStakeOutcomeDirectory} from "./internal/recognizeStandaloneStakeOutcomeDirectory.js";
 import {renderOutcomeSourceProjectDiff} from "./internal/renderOutcomeSourceProjectDiff.js";
 
@@ -536,6 +537,7 @@ export class DiffCommand implements CliCommandHandling {
         } catch (error) {
             throw new Error(`"${reportPath}" is not valid JSON: ${error instanceof Error ? error.message : String(error)}`);
         }
+        assertSupportedSimulationReport(parsed, reportPath);
 
         if (isSimulationReportSet(parsed) && Object.values(parsed.modes).every(isSimulationReport)) {
             return parsed;

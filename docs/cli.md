@@ -9,6 +9,10 @@ Install it in the project where you use it:
 npm install @fromstan/pokie-cli
 ```
 
+For a one-off run without installing, use the scoped package:
+`npx @fromstan/pokie-cli --help`. A bare `npx pokie` in an empty directory can resolve the
+unrelated legacy unscoped `pokie` package instead.
+
 `npx pokie` starts the local Studio server and opens **global Studio Home** in your browser, even when launched
 inside a game project. Choose a project explicitly to open its dashboard instead. For command-line help without
 starting a server, use `npx pokie --help`.
@@ -1792,6 +1796,7 @@ pokie init
  created tsconfig.json
  created README.md
  created src/index.ts
+ created .gitignore
 
 Game package "sample-slot" (id: "sample-slot") prepared and verified in "/path/to/sample-slot".
 Load it anywhere with: loadPokieGame("/path/to/sample-slot") from "@fromstan/pokie-core".
@@ -1819,12 +1824,16 @@ coming from the target directory itself:
  never overwritten, only reported as `skipped`, so re-running `pokie init` in a directory you've already started
  hand-editing never clobbers your changes. A `package.json` with `"type": "module"` gets a `NodeNext` tsconfig and
  an `export default game` entry module instead of the CommonJS shape; an existing CommonJS tsconfig in that
- project is refused before anything is written, with the exact `module`/`moduleResolution` fix to make.
-3. **Install dependencies** (`npm install`, writing `package-lock.json`) — skip with `--no-install`.
+ project is refused before anything is written, with the exact `module`/`moduleResolution` fix to make. A missing
+ `.gitignore` is created with `node_modules/` and `dist/`; an existing one is left untouched.
+3. **Install dependencies** (`npm install`, writing `package-lock.json`) — skip with `--no-install`. If the
+ existing `package.json` declares a non-npm `packageManager`, the command warns that preparation still uses npm
+ and writes an npm lockfile.
 4. **Build** (`npm run build`, i.e. `tsc`, producing `dist/index.js`) and **verify** the result actually loads (the
  same check [`pokie validate`](#pokie-validate-project) runs) — skipped, along with step 3, by `--no-prepare`.
- A validation error or a failed build/load exits non-zero with the printed issues instead of silently leaving a
- broken package on disk.
+ A failed build exits non-zero with the printed issues and leaves the scaffold for a retry. If the build succeeds
+ but verification fails because the existing source is not a POKIE game, POKIE restores the pre-init
+ `package.json` and removes the files it created (dependency caches such as `node_modules` may remain).
 
 `--no-install` keeps an existing local dependency tree; it cannot create one. On a directory with no
 `node_modules`, `pokie init --no-install` now refuses before writing the scaffold and points at either

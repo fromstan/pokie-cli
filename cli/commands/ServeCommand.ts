@@ -30,6 +30,7 @@ import {assertDeclaredOutcomeLibraryMode} from "./internal/assertDeclaredOutcome
 import {formatHttpUrl} from "./internal/formatHttpUrl.js";
 import {parseNonEmptyHostOption} from "./internal/parseNonEmptyHostOption.js";
 import {MAX_PORT_NUMBER, parsePortNumber} from "./internal/parsePortNumber.js";
+import {warnIfNonLoopback} from "./internal/warnIfNonLoopback.js";
 
 const USAGE = "Usage: pokie serve <packageRoot> [--port <number>] [--host <string>]\n   or: pokie serve <outcomeLibraryPath> --mode <modeName> [--port <number>] [--host <string>]";
 
@@ -138,6 +139,7 @@ export class ServeCommand implements CliCommandHandling {
 
         console.log(`POKIE dev server listening on ${formatHttpUrl(address.host, address.port)}`);
         console.log("This is a local/dev reference server for a single game package — not a casino backend or RGS.");
+        warnIfNonLoopback(options.host, "POKIE dev API");
     }
 
     private registerShutdown(server: PokieDevServerHandling, game: PokieGame): void {
@@ -218,6 +220,7 @@ export class ServeCommand implements CliCommandHandling {
 
         console.log(`POKIE outcome-source dev server listening on ${formatHttpUrl(address.host, address.port)}`);
         console.log("Serving draws from a native outcome library — not a casino backend or RGS.");
+        warnIfNonLoopback(options.host, "POKIE outcome-source API");
     }
 
     // Both resolving/materializing and loading cross the same caller-facing package boundary. Keep

@@ -30,6 +30,7 @@ import {ensureArtifactDestinationParent} from "@fromstan/pokie-core";
 import {describeOutputDestinationError} from "../internal/describeOutputDestinationError.js";
 
 import {assertBlueprintImportDestination} from "./internal/assertBlueprintImportDestination.js";
+import {assertNoSymlinkedExchangeFiles} from "./internal/assertNoSymlinkedExchangeFiles.js";
 import {assertParWorkbookDestination} from "./internal/assertParWorkbookDestination.js";
 import {CommanderErrorMessages, createCommanderCliCommand, isCommanderHelpDisplay, translateCommanderError} from "./internal/CommanderCliAdapter.js";
 import {parseNonEmptyPathOption} from "./internal/parseNonEmptyPathOption.js";
@@ -232,8 +233,10 @@ export class ParCommand implements CliCommandHandling {
                     assertBlueprintImportDestination(outPath);
                     const source = await this.prepareImportSource(inputPath);
                     const plan = await this.registry.preparePlan(source, "blueprint", {destinationPath: outPath});
-                    await this.registry.validate("blueprint", source, plan);
+                    if (plan.status === "unavailable") throw new Error(plan.diagnostic?.message ?? "PAR import could not be planned.");
+                    if (plan.status === "planned") await this.registry.validate("blueprint", source, plan);
                     console.log(`Dry run -- would import PAR workbook "${source.rootPath}" to "${outPath}" (file destination). No files written.`);
+                    if (plan.status === "conflict") console.log(`Note: a real import would refuse this occupied destination; remove it or choose a new --out path first.`);
                     this.printPreparedPlan(plan);
                     console.log(`Evidence: generated beside the imported Blueprint at "${outPath}.conversion-evidence.json"; lossless eligibility is determined from the workbook's Meta/hash and explicit import facts.`);
                     exitCodeRef.value = 0;
@@ -374,6 +377,7 @@ export class ParCommand implements CliCommandHandling {
     }
 
     private async prepareImportSource(inputPath: string): Promise<PokieProject> {
+        assertNoSymlinkedExchangeFiles(inputPath, "PAR workbook");
         const project = await this.resolveProject.resolve(inputPath);
         if (project === undefined) {
             // The importer remains the authority for workbook-format diagnostics.

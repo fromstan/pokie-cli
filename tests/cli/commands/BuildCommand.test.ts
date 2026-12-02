@@ -48,6 +48,34 @@ describe("canonical package extraction CLI", () => {
         }
     });
 
+    it.each(["outcomeLibrary", "stakeAdapter", "parWorkbook"] as const)("explains that a folder is not a %s descriptor", async target => {
+        const directory = path.join(root, "empty");
+        fs.mkdirSync(directory);
+        const suffix = target === "parWorkbook" ? ".xlsx" : "";
+        const destination = path.join(root, `out-${target}${suffix}`);
+
+        await expect(command().run([directory, "--target", target, "--out", destination])).rejects.toThrow(
+            `"${directory}" is a folder, but --target ${target} expects a JSON descriptor file.`,
+        );
+        expect(fs.existsSync(destination)).toBe(false);
+    });
+
+    it("says outcome sampling is unsupported instead of explaining exact enumeration", async () => {
+        const projectRoot = path.join(root, "package");
+        const registry = {
+            withRuntimePackageRoot: jest.fn(),
+            preparePlan: jest.fn(() => Promise.reject(new Error(`"${projectRoot}" is a POKIE game package that does not implement createExactEnumerationSession(), so it has no exact paid-spin outcome space to enumerate.`))),
+        };
+        const resolveProject = {
+            resolve: () => Promise.resolve({type: "tsPackage", rootPath: projectRoot, capabilities: [], provenance: "test"}),
+        };
+        const command = new BuildCommand("1.3.0", undefined, undefined, resolveProject as never, registry as never);
+
+        await expect(command.run([
+            projectRoot, "--target", "outcomeLibrary", "--sample", "10", "--seed", "x", "--out", path.join(root, "library"),
+        ])).rejects.toThrow(/does not support outcome sampling/);
+    });
+
     it("rejects --portable when the target is not a TypeScript package", async () => {
         const source = path.join(root, "source.json");
         fs.writeFileSync(source, JSON.stringify({

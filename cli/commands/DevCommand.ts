@@ -28,6 +28,7 @@ import {createCommanderCliCommand, isCommanderHelpDisplay, translateCommanderErr
 import {formatHttpHost, formatHttpUrl} from "./internal/formatHttpUrl.js";
 import {parseNonEmptyHostOption} from "./internal/parseNonEmptyHostOption.js";
 import {MAX_PORT_NUMBER, parsePortNumber} from "./internal/parsePortNumber.js";
+import {warnIfNonLoopback} from "./internal/warnIfNonLoopback.js";
 
 type DevOptions = {
     packageRoot: string;
@@ -186,6 +187,7 @@ export class DevCommand implements CliCommandHandling {
             console.log(`POKIE dev server listening on ${apiUrl}`);
             console.log(`POKIE client UI listening on ${clientUrl}`);
             console.log("This is a local/dev reference setup for a single game package — not a casino backend or RGS.");
+            warnIfNonLoopback(options.host, "POKIE dev API");
 
             if (!options.noOpen) {
                 this.openBrowserImpl(clientUrl);

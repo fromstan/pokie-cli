@@ -87,6 +87,26 @@ describe("OptimizeCommand progress", () => {
         expect(printed).not.toContain("Optimize warning");
     });
 
+    it("rejects an occupied --out before starting the search", async () => {
+        const blueprintFile = path.join(directory, "game.blueprint.json");
+        fs.writeFileSync(blueprintFile, JSON.stringify({
+            info: {id: "output-slot", name: "Output Slot", version: "0.1.0"},
+            reels: 3, rows: 2, symbols: ["A", "B", "C"],
+            paytable: {A: {"3": 5}, B: {"3": 3}, C: {"3": 1}},
+            reelStrips: [["A", "B", "C"], ["A", "B", "C"], ["A", "B", "C"]],
+            availableBets: [1],
+        }));
+        const policyFile = path.join(directory, "policy.json");
+        fs.writeFileSync(policyFile, JSON.stringify(request));
+        const output = path.join(directory, "existing.json");
+        fs.writeFileSync(output, "sentinel");
+        const service = {optimize: jest.fn()} as unknown as ProjectOptimizationService;
+
+        expect(await new OptimizeCommand(service).run([blueprintFile, "--policy", policyFile, "--out", output])).toBe(3);
+        expect(service.optimize).not.toHaveBeenCalled();
+        expect(fs.readFileSync(output, "utf8")).toBe("sentinel");
+    });
+
     it("keeps stderr machine-readable with --progress", async () => {
         const blueprintFile = path.join(directory, "game.blueprint.json");
         fs.writeFileSync(blueprintFile, JSON.stringify({

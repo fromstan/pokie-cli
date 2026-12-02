@@ -272,6 +272,18 @@ export class BuildCommand implements CliCommandHandling {
             // (malformed, ambiguous, unsupported) propagate unchanged above.
             if (options.target === "outcomeLibrary" || options.target === "stakeAdapter" || options.target === "parWorkbook") {
                 if (generation !== undefined) throw new Error("--exact/--sample/--seed require a recognized generation source, not a standalone descriptor.");
+                let isDirectory = false;
+                try {
+                    isDirectory = fs.statSync(projectPath).isDirectory();
+                } catch {
+                    // A missing file is reported by the descriptor reader with its own context.
+                }
+                if (isDirectory) {
+                    throw new Error(
+                        `"${projectPath}" is a folder, but --target ${options.target} expects a JSON descriptor file. ` +
+                            "Pass the descriptor file itself, or a recognized POKIE project. Run `pokie build --help` for the supported conversions.",
+                    );
+                }
                 const descriptorOut = options.out ?? this.resolveDestination(projectPath, options.target);
                 this.assertFileTargetExtension(options.target, descriptorOut);
                 this.assertDestinationIsNotASymlink(descriptorOut);
@@ -284,38 +296,43 @@ export class BuildCommand implements CliCommandHandling {
         const out = options.out ?? this.resolveDestination(project.rootPath, target);
         this.assertFileTargetExtension(target, out);
         this.assertDestinationIsNotASymlink(out);
-        const conversionPlan = await this.runWithArtifactLifecycle(async lifecycle => {
-            const conversionPlan = target === "stakeAdapter"
-                ? await this.stakeProjection.prepare(project, out, {...lifecycle, outcomeLibraryGeneration: generation})
-                : await this.registry.preparePlan(project, target, {destinationPath: out, outcomeLibraryGeneration: generation, signal: lifecycle.signal});
-            if (conversionPlan.status === "unavailable") {
-                if (conversionPlan.packageExtraction) this.printExtraction(conversionPlan.packageExtraction, options.details ?? false);
-                const compatibility = describeFormatConversionPlanDiagnostic(conversionPlan);
-                const message = conversionPlan.diagnostic!.message;
-                // describeFormatConversionPlanDiagnostic already expands an unsupported boundary
-                // into "<message> Next: <recovery>"; appending the same pair again printed every WASM
-                // conversion rejection twice.
-                if (compatibility !== undefined && (compatibility.startsWith(message) || conversionPlan.diagnostic!.code === "missing-capability")) {
-                    throw new Error(compatibility);
+        let conversionPlan;
+        try {
+            conversionPlan = await this.runWithArtifactLifecycle(async lifecycle => {
+                const conversionPlan = target === "stakeAdapter"
+                    ? await this.stakeProjection.prepare(project, out, {...lifecycle, outcomeLibraryGeneration: generation})
+                    : await this.registry.preparePlan(project, target, {destinationPath: out, outcomeLibraryGeneration: generation, signal: lifecycle.signal});
+                if (conversionPlan.status === "unavailable") {
+                    if (conversionPlan.packageExtraction) this.printExtraction(conversionPlan.packageExtraction, options.details ?? false);
+                    const compatibility = describeFormatConversionPlanDiagnostic(conversionPlan);
+                    const message = conversionPlan.diagnostic!.message;
+                    // describeFormatConversionPlanDiagnostic already expands an unsupported boundary
+                    // into "<message> Next: <recovery>"; appending the same pair again printed every WASM
+                    // conversion rejection twice.
+                    if (compatibility !== undefined && (compatibility.startsWith(message) || conversionPlan.diagnostic!.code === "missing-capability")) {
+                        throw new Error(compatibility);
+                    }
+                    throw new Error(`${message} Next: ${conversionPlan.diagnostic!.recovery}${compatibility === undefined ? "" : `\n${compatibility}`}`);
                 }
-                throw new Error(`${message} Next: ${conversionPlan.diagnostic!.recovery}${compatibility === undefined ? "" : `\n${compatibility}`}`);
-            }
-            if (conversionPlan.status === "conflict") {
-                throw new Error(describeDestinationConflict(target, conversionPlan.diagnostic!.message));
-            }
+                if (conversionPlan.status === "conflict") {
+                    throw new Error(describeDestinationConflict(target, conversionPlan.diagnostic!.message));
+                }
 
-            if (options.dryRun) {
-                // Blueprint -> tsPackage retains its richer command-owned preview below, which validates the
-                // injected Blueprint reader/validator and renders the complete generated-package summary.
-                // Every other supported cell must validate its own registry source/artifact contract before
-                // the generic dry-run branch can claim success.
-                if (!(target === "tsPackage" && project.type === "blueprint")) {
-                    if (target === "stakeAdapter") await this.stakeProjection.validate(project, conversionPlan);
-                    else await this.registry.validate(target, project, conversionPlan, lifecycle);
+                if (options.dryRun) {
+                    // Blueprint -> tsPackage retains its richer command-owned preview below, which validates the
+                    // injected Blueprint reader/validator and renders the complete generated-package summary.
+                    // Every other supported cell must validate its own registry source/artifact contract before
+                    // the generic dry-run branch can claim success.
+                    if (!(target === "tsPackage" && project.type === "blueprint")) {
+                        if (target === "stakeAdapter") await this.stakeProjection.validate(project, conversionPlan);
+                        else await this.registry.validate(target, project, conversionPlan, lifecycle);
+                    }
                 }
-            }
-            return conversionPlan;
-        });
+                return conversionPlan;
+            });
+        } catch (error) {
+            throw this.describeUnsupportedOutcomeSampling(project, generation, error);
+        }
 
         if (options.target === "tsPackage" && project.type === "blueprint") {
             return this.buildTsPackageFromBlueprint(project, out, options.dryRun ?? false, conversionPlan, options.portable === true, options.details ?? false);
@@ -561,6 +578,19 @@ export class BuildCommand implements CliCommandHandling {
     // Every remaining target is dispatched to the shared registry. A Blueprint -> Outcome request is the one
     // managed lifecycle exception: the requested destination is generated, verified, registered and reopened as
     // the canonical Outcome Project before this method reports it; Blueprint -> Stake then reuses that record.
+    private describeUnsupportedOutcomeSampling(
+        project: PokieProjectForBuild,
+        generation: BuildOutputOptions["outcomeLibraryGeneration"],
+        error: unknown,
+    ): unknown {
+        if (generation === undefined || !("sampled" in generation) || !(error instanceof Error)) return error;
+        if (!/does not implement createExactEnumerationSession\(\)/.test(error.message)) return error;
+        return new Error(
+            `"${project.rootPath}" is a POKIE game package that does not support outcome sampling: it exposes neither ` +
+                'exact enumeration nor a sampleable outcome source. Use "pokie sim" for runtime statistics, or rebuild from an enumerable Blueprint.',
+        );
+    }
+
     private async buildArtifact(
         target: OutputFormat,
         project: PokieProject,
@@ -592,7 +622,7 @@ export class BuildCommand implements CliCommandHandling {
                 const described = describeOutputDestinationError(out, error);
                 if (described !== undefined) throw new Error(described);
             }
-            throw error;
+            throw this.describeUnsupportedOutcomeSampling(project, generation, error);
         }
 
         if (target === "tsPackage" && path.resolve(result.outputPath) === path.resolve(out)) {

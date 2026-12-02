@@ -523,6 +523,12 @@ describe("ReportCommand", () => {
         logSpy.mockRestore();
     });
 
+    it("rejects an unsupported report schema before rendering", async () => {
+        const command = new ReportCommand(createStubReadFile({"sim.json": JSON.stringify({...report, schemaVersion: 999})}));
+
+        await expect(command.run(["sim.json"])).rejects.toThrow(/unsupported simulation report schemaVersion 999/);
+    });
+
     it("refuses to write a report over its own input JSON", async () => {
         const root = fs.mkdtempSync(path.join(os.tmpdir(), "report-self-output-"));
         const input = path.join(root, "sim.json");
@@ -774,6 +780,66 @@ describe("ReportCommand outcome-source project routing", () => {
         expect(printed).toContain("never re-derives the game model that produced these outcomes");
         expect(printed).toContain("| base | 95.50% | 25.00% | 0.3162 |");
 
+        logSpy.mockRestore();
+    });
+
+    it("escapes authored HTML in Outcome Source Markdown diagnostics and mode names", async () => {
+        const report: OutcomeSourceProjectReport = {
+            rootPath: "/libraries/<script>root</script>",
+            descriptor: {kind: "native", streaming: true, limitations: ["never re-derives the game model", "<b>authored limitation</b>"]},
+            issues: [{severity: "error", code: "outcome-library-folder-mode-name-invalid", message: 'index.json\'s modeName ("<img src=x onerror=alert(3)>") is invalid.'}],
+            modes: [
+                {
+                    modeName: "<img src=x>",
+                    analysis: {totalWeight: 10, rtp: 0.5, hitFrequency: 0.25, zeroWinFrequency: 0.75, variance: 0.1, standardDeviation: 0.3162, maxWin: 5, maxWinProbability: 0.1, payoutDistribution: []},
+                    generator: {strategy: "exact", algorithm: "a", totalOutcomeSpaceSize: 10, sampledRawCount: 10, maxExactOutcomeSpaceSize: 10, pokieVersion: "2.0.0", game: {id: "g", name: "G", version: "1.0.0"}, generatedAt: "2026-01-01T00:00:00.000Z", sourceFeatures: ["<img src=feature>"]},
+                },
+            ],
+        };
+        const command = new ReportCommand(
+            createStubReadFile({}),
+            undefined,
+            undefined,
+            stubProjectResolver(outcomeLibraryProject),
+            stubAnalyzer(report),
+        );
+        const logSpy = jest.spyOn(console, "log").mockImplementation(() => undefined);
+
+        await command.run(["/libraries/base", "--format", "markdown"]);
+
+        const printed = logSpy.mock.calls.map((call) => call[0]).join("\n");
+        expect(printed).toContain("&lt;img src=x onerror=alert(3)&gt;");
+        expect(printed).toContain("&lt;b&gt;authored limitation&lt;/b&gt;");
+        expect(printed).toContain("&lt;img src=x&gt;");
+        expect(printed).toContain("&lt;script&gt;root&lt;/script&gt;");
+        expect(printed).not.toContain("<img src=x onerror=alert(3)>");
+        expect(printed).not.toContain("<b>authored limitation</b>");
+        expect(printed).not.toContain("<img src=x>");
+        expect(printed).not.toContain("<script>root</script>");
+        logSpy.mockRestore();
+    });
+
+    it.each(["markdown", "html"] as const)("treats a malformed stored analysis as unavailable in %s reports", async format => {
+        const report = {
+            rootPath: "/libraries/base",
+            descriptor: {kind: "native", streaming: true, limitations: []},
+            issues: [],
+            modes: [{modeName: "base", analysis: [] as never}],
+        } as OutcomeSourceProjectReport;
+        const command = new ReportCommand(
+            createStubReadFile({}),
+            undefined,
+            undefined,
+            stubProjectResolver(outcomeLibraryProject),
+            stubAnalyzer(report),
+        );
+        const logSpy = jest.spyOn(console, "log").mockImplementation(() => undefined);
+
+        await command.run(["/libraries/base", "--format", format]);
+
+        const printed = logSpy.mock.calls.map((call) => call[0]).join("\n");
+        expect(printed).toContain("analysis unavailable");
+        expect(printed).not.toContain("toFixed");
         logSpy.mockRestore();
     });
 

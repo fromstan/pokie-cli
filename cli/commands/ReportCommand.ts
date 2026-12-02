@@ -25,6 +25,7 @@ import path from "path";
 import {CliCommandHandling} from "../CliCommandHandling.js";
 import {describeOutputDestinationError} from "../internal/describeOutputDestinationError.js";
 import {assertDestinationIsAFile} from "./internal/assertDestinationIsAFile.js";
+import {assertSupportedSimulationReport} from "./internal/assertSupportedSimulationReport.js";
 import {canonicalPlannedPath} from "./internal/canonicalPlannedPath.js";
 import {createCommanderCliCommand, isCommanderHelpDisplay, translateCommanderError} from "./internal/CommanderCliAdapter.js";
 import {parseNonEmptyPathOption} from "./internal/parseNonEmptyPathOption.js";
@@ -160,6 +161,7 @@ export class ReportCommand implements CliCommandHandling {
             const alternative = this.resolveReportPathAlternative(reportPath, error instanceof Error ? error : new Error(String(error)), project);
             throw alternative.error;
         }
+        if (!("pack" in parsed)) assertSupportedSimulationReport(parsed, inputPath);
 
         if ("pack" in parsed) {
             const packDir = path.dirname(path.resolve(inputPath));

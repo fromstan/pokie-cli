@@ -141,7 +141,29 @@ function describeExistingPackageJsonProblem(projectRoot: string): string | undef
     return undefined;
 }
 
+function readDeclaredPackageManager(projectRoot: string): string | undefined {
+    try {
+        const parsed = JSON.parse(fs.readFileSync(path.join(projectRoot, "package.json"), "utf-8")) as Record<string, unknown>;
+        return typeof parsed.packageManager === "string" && parsed.packageManager.trim().length > 0
+            ? parsed.packageManager
+            : undefined;
+    } catch {
+        return undefined;
+    }
+}
+
 function validateOverrideValues(parsed: ParsedInitArgs): string | undefined {
+    const overrides = [
+        ["--package-name", parsed.packageName],
+        ["--game-id", parsed.gameId],
+        ["--game-name", parsed.gameName],
+        ["--version", parsed.version],
+    ] as const;
+    const emptyOverride = overrides.find(([, value]) => value !== undefined && value.trim().length === 0);
+    if (emptyOverride !== undefined) {
+        return `${emptyOverride[0]} requires a non-empty value. ${USAGE}`;
+    }
+
     const packageName = parsed.packageName?.trim();
     if (packageName !== undefined && packageName.length > 0) {
         if (!isValidNpmPackageName(packageName)) {
@@ -329,6 +351,14 @@ export class InitCommand implements CliCommandHandling {
             return 1;
         }
 
+        const declaredPackageManager = readDeclaredPackageManager(projectRoot);
+        if (declaredPackageManager !== undefined && !/^npm@/i.test(declaredPackageManager)) {
+            console.error(
+                `Warning: "${projectRoot}/package.json" declares packageManager "${declaredPackageManager}", but ` +
+                    "pokie init prepares with npm and writes package-lock.json. Use npm for this project, or reconcile the lockfile with your package manager afterward.",
+            );
+        }
+
         if (this.directoryNeedsConfirmation(projectRoot) && !parsed.yes) {
             console.error(
                 `"${projectRoot}" already has files in it and doesn't look like a POKIE package yet.\n` +
@@ -357,6 +387,13 @@ export class InitCommand implements CliCommandHandling {
             name: parsed.gameName,
             version: parsed.version,
         };
+        const packageJsonPath = path.join(projectRoot, "package.json");
+        const beforePreparation = {
+            packageJson: fs.existsSync(packageJsonPath) ? fs.readFileSync(packageJsonPath, "utf-8") : undefined,
+            distExisted: fs.existsSync(path.join(projectRoot, "dist")),
+            packageLockExisted: fs.existsSync(path.join(projectRoot, "package-lock.json")),
+            srcExisted: fs.existsSync(path.join(projectRoot, "src")),
+        };
         let scaffold: ScaffoldResult;
         try {
             scaffold = this.merger.merge(projectRoot, overrides);
@@ -380,6 +417,15 @@ export class InitCommand implements CliCommandHandling {
         }
         for (const file of scaffold.skippedFiles) {
             console.log(`  skipped  ${file} (already exists)`);
+        }
+
+        // The scaffold has generated dependency/build trees of its own; keep a fresh repository from
+        // committing them by default. Never overwrite the caller's existing ignore policy.
+        const gitignorePath = path.join(projectRoot, ".gitignore");
+        if (fs.existsSync(projectRoot) && !fs.existsSync(gitignorePath)) {
+            fs.writeFileSync(gitignorePath, "node_modules/\ndist/\n", "utf-8");
+            scaffold.createdFiles.push(".gitignore");
+            console.log("  created  .gitignore");
         }
 
         if (!parsed.prepare) {
@@ -425,9 +471,13 @@ export class InitCommand implements CliCommandHandling {
                 }
                 throw error;
             }
-            await this.runVerifyPhase(projectRoot);
+            try {
+                await this.runVerifyPhase(projectRoot);
+            } catch (error) {
+                this.rollbackFailedVerification(projectRoot, scaffold, beforePreparation);
+                throw error;
+            }
             controller.signal.throwIfAborted();
-
             this.printPrepared(scaffold, projectRoot);
             return 0;
         } catch (error) {
@@ -443,6 +493,57 @@ export class InitCommand implements CliCommandHandling {
             process.off("SIGINT", cancel);
             process.off("SIGTERM", cancel);
         }
+    }
+
+    // Verification happens after merge/install/build. If the user's existing source is not a POKIE
+    // game, leaving the merged package fields, tsconfig/README/src scaffold and compiled dist behind
+    // turns a generic project into a half-converted one. Restore the pre-init files this command owns;
+    // dependency and build caches stay additive but the authored project is usable again.
+    private rollbackFailedVerification(
+        projectRoot: string,
+        scaffold: ScaffoldResult,
+        before: {packageJson: string | undefined; distExisted: boolean; packageLockExisted: boolean; srcExisted: boolean},
+    ): void {
+        const packageJsonPath = path.join(projectRoot, "package.json");
+        try {
+            if (before.packageJson === undefined) fs.rmSync(packageJsonPath, {force: true});
+            else fs.writeFileSync(packageJsonPath, before.packageJson, "utf-8");
+        } catch {
+            // The caller's verification error remains the primary diagnostic.
+        }
+        for (const relative of scaffold.createdFiles) {
+            try {
+                fs.rmSync(path.join(projectRoot, relative), {recursive: true, force: true});
+            } catch {
+                // Best-effort recovery: one locked file must not hide the verification failure.
+            }
+        }
+        if (!before.distExisted) {
+            try {
+                fs.rmSync(path.join(projectRoot, "dist"), {recursive: true, force: true});
+            } catch {
+                // Best effort.
+            }
+        }
+        if (!before.packageLockExisted) {
+            try {
+                fs.rmSync(path.join(projectRoot, "package-lock.json"), {force: true});
+            } catch {
+                // Best effort.
+            }
+        }
+        if (!before.srcExisted) {
+            try {
+                fs.rmdirSync(path.join(projectRoot, "src"));
+            } catch {
+                // Keep a non-empty src directory the caller already had or added.
+            }
+        }
+        console.error(
+            `Verification failed after the scaffold was written; POKIE restored the pre-init package.json and removed ` +
+                `the files it created in "${projectRoot}". Dependency caches such as node_modules may remain; remove them ` +
+                `if you want a completely clean tree. Review the package source, then run "pokie init ${quoteShellArgument(projectRoot)}" again.`,
+        );
     }
 
     private async runManagedCommand(

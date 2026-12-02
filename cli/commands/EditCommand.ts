@@ -23,6 +23,7 @@ import {assertBlueprintJsonDestination} from "./internal/assertBlueprintImportDe
 import {assertNotSymlinkTarget} from "./internal/assertNotSymlinkTarget.js";
 import {createCommanderCliCommand, isCommanderHelpDisplay, translateCommanderError} from "./internal/CommanderCliAdapter.js";
 import {parseNonEmptyPathOption} from "./internal/parseNonEmptyPathOption.js";
+import {isValidNpmPackageName, isValidSemver} from "./internal/packageMetadataValidation.js";
 import {standardInputLooksScripted} from "./internal/standardInputLooksScripted.js";
 
 const USAGE = "Usage: pokie edit <blueprint> [--out <file>]";
@@ -159,6 +160,24 @@ export class EditCommand implements CliCommandHandling {
 
     private async executeEdit(blueprintPath: string, out: string | undefined): Promise<number> {
         await this.checkEditTarget(blueprintPath);
+        if (out !== undefined) {
+            // Validate the explicit destination before the interactive wizard, not after all questions
+            // and the math preview: a typo like "--out edited.txt" should fail immediately.
+            assertBlueprintJsonDestination(out, "an edited Blueprint");
+            const outputDirectory = path.dirname(out);
+            let outputDirectoryIsDirectory = false;
+            try {
+                outputDirectoryIsDirectory = fs.statSync(outputDirectory).isDirectory();
+            } catch {
+                // Reported below with the same remedy as the post-wizard check.
+            }
+            if (!outputDirectoryIsDirectory) {
+                throw new Error(
+                    `Cannot write the edited Blueprint to "${out}" because its folder "${outputDirectory}" ` +
+                        "does not exist or is not a folder. Create it or choose a different --out path.",
+                );
+            }
+        }
         assertNotSymlinkTarget(
             out ?? blueprintPath,
             "Edit its target directly, or choose a different --out path.",
@@ -192,6 +211,16 @@ export class EditCommand implements CliCommandHandling {
             const errors = issues.filter((issue) => issue.severity === "error");
             for (const issue of issues.filter((issue) => issue.severity !== "error")) {
                 console.log(`  warning  ${issue.code}: ${issue.message}`);
+            }
+            const packageProblems = [
+                ...(isValidNpmPackageName(blueprint.info.id) ? [] : [`"info.id" ${JSON.stringify(blueprint.info.id)} is not a valid npm package name`]),
+                ...(isValidSemver(blueprint.info.version) ? [] : [`"info.version" ${JSON.stringify(blueprint.info.version)} is not valid semver`]),
+            ];
+            if (packageProblems.length > 0) {
+                console.log(
+                    `  warning  package-metadata: ${packageProblems.join("; ")}. ` +
+                        '"pokie build <blueprint> --target tsPackage" will reject this Blueprint until those fields are npm/semver-safe.',
+                );
             }
             if (errors.length > 0) {
                 console.error(`Blueprint has ${errors.length} error(s):`);

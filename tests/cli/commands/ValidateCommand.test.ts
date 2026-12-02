@@ -899,6 +899,28 @@ it("reports an oversized source as inconclusive before structural parsing or rep
     }
 });
 
+it("classifies a malformed PAR workbook as a PAR-sheet problem, not a broken package", async () => {
+    const {default: ExcelJS} = await import("@xlvane/exceljs");
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "validate-malformed-par-"));
+    const file = path.join(root, "blank.par.xlsx");
+    const log = jest.spyOn(console, "log").mockImplementation(() => undefined);
+    try {
+        const workbook = new ExcelJS.Workbook();
+        workbook.addWorksheet("Nope").addRow(["x"]);
+        await workbook.xlsx.writeFile(file);
+
+        expect(await new ValidateCommand().run([file, "--format", "json"])).toBe(1);
+        const report = JSON.parse(log.mock.calls[0][0]);
+        expect(report.project.kind).toBe("par-workbook");
+        expect(report.valid).toBe(false);
+        expect(report.errors.some((issue: {code: string}) => issue.code.startsWith("parsheet-"))).toBe(true);
+        expect(report.errors.some((issue: {code: string}) => issue.code.includes("pokie-package"))).toBe(false);
+    } finally {
+        log.mockRestore();
+        fs.rmSync(root, {recursive: true, force: true});
+    }
+});
+
 it("analyzes the original PAR workbook while structurally validating its owned runtime", async () => {
     const {ParSheetExporter} = await import("@fromstan/pokie-core");
     const {AdvancedModelSourceValidator} = await import("@fromstan/pokie-core");

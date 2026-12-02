@@ -33,6 +33,14 @@ function coverageDetail(mode: OutcomeSourceProjectModeAnalysis): string | undefi
     return `${sampled} deterministic draw(s) from ${raw} possible reel-stop combination(s); RTP and payout probabilities are sample estimates, not exact game RTP.`;
 }
 
+function analysisProblem(mode: OutcomeSourceProjectModeAnalysis): string | undefined {
+    const raw = mode.analysis as unknown;
+    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return "the stored analysis is not an object";
+    const analysis = raw as Record<string, unknown>;
+    const missing = ["rtp", "hitFrequency", "standardDeviation"].filter((key) => typeof analysis[key] !== "number" || !Number.isFinite(analysis[key] as number));
+    return missing.length === 0 ? undefined : `the stored analysis has missing or non-numeric ${missing.join(", ")}`;
+}
+
 function hasSampledCoverage(report: OutcomeSourceProjectReport): boolean {
     return report.modes.some((mode) => mode.generator?.strategy === "capped-coverage");
 }
@@ -79,6 +87,11 @@ export function renderOutcomeSourceReport(targetPath: string, report: OutcomeSou
 
     lines.push("", `${analysisHeading(report)} (no simulation -- each outcome's own declared weight is applied):`);
     for (const mode of report.modes) {
+        const problem = analysisProblem(mode);
+        if (problem !== undefined) {
+            lines.push(`  mode "${mode.modeName}": analysis unavailable — ${problem}; run "pokie validate ${report.rootPath} --deep" or rebuild the library.`);
+            continue;
+        }
         lines.push(
             `  mode "${mode.modeName}": ${coverageLabel(mode)}, rtp ${formatAnalysisNumber(mode.analysis.rtp * 100, 2)}%, ` +
                 `hit frequency ${formatAnalysisNumber(mode.analysis.hitFrequency * 100, 2)}%, ` +
@@ -96,6 +109,18 @@ export function renderOutcomeSourceReport(targetPath: string, report: OutcomeSou
     return lines.join("\n");
 }
 
+// Authored mode names, diagnostic messages and generator metadata can contain Markdown/HTML control text.
+// Escape it before placing it in a document; the HTML renderer already does the equivalent. A Markdown viewer
+// that allows raw HTML would otherwise execute an authored `<img onerror=...>` carried through a validation
+// diagnostic.
+function escapeMarkdownText(value: string): string {
+    return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+function escapeMarkdownTableCell(value: string): string {
+    return escapeMarkdownText(value).replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
+}
+
 // `outcomesource inspect` intentionally keeps its compact terminal rendering above. `pokie report`, however,
 // advertises document formats, so its outcome-source route uses these format-specific documents rather than
 // claiming that a plain terminal transcript is HTML.
@@ -103,32 +128,40 @@ export function renderOutcomeSourceMarkdown(targetPath: string, report: OutcomeS
     const lines = [
         "# Outcome Source Report",
         "",
-        `- **Path**: \`${targetPath}\``,
-        `- **Kind**: ${report.descriptor.kind}`,
+        `- **Path**: \`${escapeMarkdownText(targetPath)}\``,
+        `- **Kind**: ${escapeMarkdownText(report.descriptor.kind)}`,
         `- **Streaming**: ${report.descriptor.streaming ? "yes" : "no"}`,
         "",
         "## Reproducibility",
         "",
-        `- **Source root**: \`${report.rootPath}\``,
+        `- **Source root**: \`${escapeMarkdownText(report.rootPath)}\``,
         "- **Analysis**: each outcome's own declared weight is read and applied exactly; no simulation was run.",
         `- **Scope**: ${scopeNote()}`,
     ];
 
     if (report.descriptor.limitations.length > 0) {
-        lines.push("", "## Limitations and recommendations", "", ...report.descriptor.limitations.map((limitation) => `- ${limitation}`));
+        lines.push("", "## Limitations and recommendations", "", ...report.descriptor.limitations.map((limitation) => `- ${escapeMarkdownText(limitation)}`));
     }
     if (report.issues.length > 0) {
-        lines.push("", "## Warnings", "", ...report.issues.map((issue) => `- **${issue.severity} ${issue.code}**: ${issue.message}`));
+        lines.push("", "## Warnings", "", ...report.issues.map((issue) => `- **${escapeMarkdownText(issue.severity)} ${escapeMarkdownText(issue.code)}**: ${escapeMarkdownText(issue.message)}`));
     }
     if (report.warnings !== undefined && report.warnings.length > 0) {
-        lines.push("", "## Sanity warnings", "", ...report.warnings.map((warning) => `- ${warning}`));
+        lines.push("", "## Sanity warnings", "", ...report.warnings.map((warning) => `- ${escapeMarkdownText(warning)}`));
     }
     if (report.modes.length > 0) {
+        const analysisWarnings = report.modes.flatMap((mode) => {
+            const problem = analysisProblem(mode);
+            return problem === undefined ? [] : [`- **mode "${escapeMarkdownText(mode.modeName)}"**: analysis unavailable — ${escapeMarkdownText(problem)}; run \`pokie validate ${escapeMarkdownText(report.rootPath)} --deep\` or rebuild the library.`];
+        });
+        if (analysisWarnings.length > 0) lines.push("", "## Analysis warnings", "", ...analysisWarnings);
         lines.push("", `## ${analysisHeading(report)}`, "");
-        lines.push(...coverageRows(report).map((row) => `- ${row}`));
+        lines.push(...coverageRows(report).map((row) => `- ${escapeMarkdownText(row)}`));
         lines.push("", "| Mode | RTP | Hit frequency | Standard deviation |", "| --- | --- | --- | --- |");
         report.modes.forEach((mode) => {
-            lines.push(`| ${mode.modeName} | ${formatAnalysisNumber(mode.analysis.rtp * 100, 2)}% | ${formatAnalysisNumber(mode.analysis.hitFrequency * 100, 2)}% | ${formatAnalysisNumber(mode.analysis.standardDeviation, 4)} |`);
+            const problem = analysisProblem(mode);
+            lines.push(problem === undefined
+                ? `| ${escapeMarkdownTableCell(mode.modeName)} | ${formatAnalysisNumber(mode.analysis.rtp * 100, 2)}% | ${formatAnalysisNumber(mode.analysis.hitFrequency * 100, 2)}% | ${formatAnalysisNumber(mode.analysis.standardDeviation, 4)} |`
+                : `| ${escapeMarkdownTableCell(mode.modeName)} | unavailable | unavailable | unavailable |`);
         });
     }
     return lines.join("\n") + "\n";
@@ -137,7 +170,16 @@ export function renderOutcomeSourceMarkdown(targetPath: string, report: OutcomeS
 export function renderOutcomeSourceHtml(targetPath: string, report: OutcomeSourceProjectReport): string {
     const escapeHtml = (value: string): string => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
     const list = (items: readonly string[]): string[] => ["        <ul>", ...items.map((item) => `            <li>${escapeHtml(item)}</li>`), "        </ul>"];
-    const rows = report.modes.map((mode) => `            <tr><td>${escapeHtml(mode.modeName)}</td><td>${escapeHtml(coverageLabel(mode))}</td><td>${formatAnalysisNumber(mode.analysis.rtp * 100, 2)}%</td><td>${formatAnalysisNumber(mode.analysis.hitFrequency * 100, 2)}%</td><td>${formatAnalysisNumber(mode.analysis.standardDeviation, 4)}</td></tr>`);
+    const rows = report.modes.map((mode) => {
+        const problem = analysisProblem(mode);
+        return problem === undefined
+            ? `            <tr><td>${escapeHtml(mode.modeName)}</td><td>${escapeHtml(coverageLabel(mode))}</td><td>${formatAnalysisNumber(mode.analysis.rtp * 100, 2)}%</td><td>${formatAnalysisNumber(mode.analysis.hitFrequency * 100, 2)}%</td><td>${formatAnalysisNumber(mode.analysis.standardDeviation, 4)}</td></tr>`
+            : `            <tr><td>${escapeHtml(mode.modeName)}</td><td>${escapeHtml(coverageLabel(mode))}</td><td>unavailable</td><td>unavailable</td><td>unavailable</td></tr>`;
+    });
+    const analysisWarnings = report.modes.flatMap((mode) => {
+        const problem = analysisProblem(mode);
+        return problem === undefined ? [] : [`Mode "${mode.modeName}": analysis unavailable — ${problem}; run "pokie validate ${report.rootPath} --deep" or rebuild the library.`];
+    });
 
     return [
         "<!DOCTYPE html>",
@@ -160,6 +202,7 @@ export function renderOutcomeSourceHtml(targetPath: string, report: OutcomeSourc
         ...(report.descriptor.limitations.length > 0 ? ["        <section><h2>Limitations and recommendations</h2>", ...list(report.descriptor.limitations), "        </section>"] : []),
         ...(report.issues.length > 0 ? ["        <section><h2>Warnings</h2>", ...list(report.issues.map((issue) => `${issue.severity} ${issue.code}: ${issue.message}`)), "        </section>"] : []),
         ...(report.warnings !== undefined && report.warnings.length > 0 ? ["        <section><h2>Sanity warnings</h2>", ...list(report.warnings), "        </section>"] : []),
+        ...(analysisWarnings.length > 0 ? ["        <section><h2>Analysis warnings</h2>", ...list(analysisWarnings), "        </section>"] : []),
         ...(rows.length > 0 ? [
             `        <section><h2>${escapeHtml(analysisHeading(report))}</h2>`,
             "        <h3>Coverage</h3>",
