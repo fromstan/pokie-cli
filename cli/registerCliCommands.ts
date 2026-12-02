@@ -37,7 +37,7 @@ export type RegisterCliCommandsOptions = {
     version: string;
     pokiePackageRoot: string;
     clientRoot: string;
-    studioRoot: string;
+    studioRoot?: string;
 };
 
 // The ONE place the full, real POKIE command tree is built -- every field/subcommand/option any of

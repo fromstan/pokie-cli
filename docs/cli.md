@@ -13,16 +13,20 @@ For a one-off run without installing, use the scoped package:
 `npx @fromstan/pokie-cli --help`. A bare `npx pokie` in an empty directory can resolve the
 unrelated legacy unscoped `pokie` package instead.
 
-`npx pokie` starts the local Studio server and opens **global Studio Home** in your browser, even when launched
-inside a game project. Choose a project explicitly to open its dashboard instead. For command-line help without
-starting a server, use `npx pokie --help`.
+The CLI package is terminal-first and does not pull the Studio UI. To open Studio, install
+`@fromstan/pokie-studio` or the all-in-one `@fromstan/pokie` package. With the UI installed,
+`npx pokie` starts the local Studio server and opens **global Studio Home** in your browser, even
+when launched inside a game project. Choose a project explicitly to open its dashboard instead. For
+command-line help without starting a server, use `npx pokie --help`.
 
 ```
+npx pokie --help # CLI help; no server
+npx pokie --version # Installed version; no server
+
+# Requires @fromstan/pokie-studio or @fromstan/pokie:
 npx pokie # Studio Home
 npx pokie . # Studio for the current project
 npx pokie ./my-game # Studio for a specified project
-npx pokie --help # CLI help; no server
-npx pokie --version # Installed version; no server
 ```
 
 Use `npx pokie init <directory>` when you want a prepared game package immediately. Use `npx pokie create <name>`

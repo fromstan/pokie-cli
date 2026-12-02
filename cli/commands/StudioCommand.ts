@@ -20,7 +20,7 @@ import {
     createDefaultStudioProjectRegistrationService,
     createStudioEntryModuleLoader,
     StudioGameRuntimeCache,
-} from "@fromstan/pokie-studio";
+} from "../../server/index.js";
 import {createCommanderCliCommand, isCommanderHelpDisplay, translateCommanderError} from "./internal/CommanderCliAdapter.js";
 import {formatHttpUrl} from "./internal/formatHttpUrl.js";
 import {parseNonEmptyHostOption} from "./internal/parseNonEmptyHostOption.js";
@@ -126,6 +126,10 @@ export class StudioCommand implements CliCommandHandling {
             }
             throw error;
         }
+        if (this.studioRoot.length === 0) {
+            throw new Error("POKIE Studio is not installed. Install @fromstan/pokie-studio or @fromstan/pokie before running `pokie` without a terminal command.");
+        }
+
         const context = this.contextResolver.resolve(options.projectRoot);
 
         const server = this.createServer({

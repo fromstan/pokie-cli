@@ -13,8 +13,8 @@
   <a href="https://www.npmjs.com/package/@fromstan/pokie-cli"><img src="https://img.shields.io/node/v/@fromstan/pokie-cli" alt="node"></a>
 </p>
 
-The `pokie` command line: create, build, validate, simulate, replay and inspect video-slot games, or
-open the local Studio.
+The `pokie` command line: create, build, validate, simulate, replay and inspect video-slot games.
+When Studio is installed, the same command also opens the local Studio.
 
 Part of POKIE: [meta](https://github.com/fromstan/pokie) ·
 [core](https://github.com/fromstan/pokie-core) · **CLI** ·
@@ -26,6 +26,9 @@ Part of POKIE: [meta](https://github.com/fromstan/pokie) ·
 npm install -g @fromstan/pokie-cli
 pokie --help
 ```
+
+This terminal-only install stays lean. For the browser Studio UI, install
+`@fromstan/pokie` (all-in-one) or `@fromstan/pokie-studio` alongside the CLI.
 
 In a project:
 
@@ -42,10 +45,11 @@ npx @fromstan/pokie-cli --help
 
 A bare `npx pokie` in an empty directory can resolve the unrelated legacy unscoped
 `pokie` package instead; install `@fromstan/pokie-cli` first or use the scoped name.
+The CLI does not install the Studio UI by itself.
 
 ## What it does
 
-- Opens local POKIE Studio and its project workflows.
+- Opens local POKIE Studio and its project workflows when `@fromstan/pokie-studio` is installed.
 - Authors a new Blueprint with `pokie create`, or prepares an existing project with `pokie init`.
 - Builds TypeScript packages, WASM builds, outcome libraries, Stake Engine exports and PAR workbooks.
 - Validates, simulates, inspects, replays and serves game packages.
@@ -54,10 +58,13 @@ A bare `npx pokie` in an empty directory can resolve the unrelated legacy unscop
 ## Quick start
 
 ```bash
+pokie --help                  # command list without starting a server
+pokie create demo --random --seed 42
+
+# With Studio installed (npm install @fromstan/pokie or @fromstan/pokie-studio):
 pokie                         # open Studio Home
 pokie .                       # open the current project in Studio
 pokie <path>                  # open a specific project in Studio
-pokie --help                  # command list without starting a server
 ```
 
 Author and test a game without the browser:

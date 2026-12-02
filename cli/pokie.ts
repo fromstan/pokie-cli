@@ -40,12 +40,24 @@ function ownClientRoot(): string {
     return path.join(currentDir, "client");
 }
 
-// Resolve the Studio package's compiled web UI. The CLI deliberately does not look for a local
-// cli/studio-client directory any more: Studio owns its own build output.
-function ownStudioRoot(): string {
-    const require = createRequire(import.meta.url);
-    const studioPackageRoot = path.dirname(require.resolve("@fromstan/pokie-studio/package.json"));
-    return path.join(studioPackageRoot, "dist/client");
+// Resolve the Studio package's compiled web UI when the UI package is present.
+// Studio is an optional peer: terminal-only installs stay small and still own the
+// `pokie` binary, while Studio's own bin sets POKIE_STUDIO_ROOT before delegating.
+function ownStudioRoot(): string | undefined {
+    const fromEnvironment = process.env.POKIE_STUDIO_ROOT?.trim();
+    if (fromEnvironment !== undefined && fromEnvironment.length > 0) {
+        return fromEnvironment;
+    }
+    for (const resolutionBase of [import.meta.url, path.join(process.cwd(), "package.json")]) {
+        try {
+            const require = createRequire(resolutionBase);
+            const studioPackageRoot = path.dirname(require.resolve("@fromstan/pokie-studio/package.json"));
+            return path.join(studioPackageRoot, "dist/client");
+        } catch {
+            // Try the project cwd next, then let StudioCommand explain how to install the UI.
+        }
+    }
+    return undefined;
 }
 
 function run(): Promise<number> {

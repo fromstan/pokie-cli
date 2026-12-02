@@ -1,7 +1,7 @@
 {
     "name": "@fromstan/pokie-cli",
-    "version": "2.0.3",
-    "description": "POKIE command-line interface.",
+    "version": "2.0.4",
+    "description": "POKIE command-line interface and local Studio application server.",
     "type": "module",
     "bin": {
         "pokie": "./dist/cli/pokie.js"
@@ -29,8 +29,7 @@
         "prepack": "npm run build"
     },
     "dependencies": {
-        "@fromstan/pokie-core": "2.0.3",
-        "@fromstan/pokie-studio": "2.0.3",
+        "@fromstan/pokie-core": "2.0.4",
         "commander": "^14.0.3"
     },
     "devDependencies": {
@@ -44,5 +43,24 @@
     },
     "publishConfig": {
         "access": "public"
+    },
+    "peerDependencies": {
+        "@fromstan/pokie-studio": "2.0.4"
+    },
+    "peerDependenciesMeta": {
+        "@fromstan/pokie-studio": {
+            "optional": true
+        }
+    },
+    "exports": {
+        "./server": {
+            "types": "./dist/server/index.d.ts",
+            "import": "./dist/server/index.js"
+        },
+        "./server/*": {
+            "types": "./dist/server/*.d.ts",
+            "import": "./dist/server/*.js"
+        },
+        "./package.json": "./package.json"
     }
 }
