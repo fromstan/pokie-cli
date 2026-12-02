@@ -392,7 +392,10 @@ export class StudioServer implements StudioServerHandling {
         this.pokieVersion = options.pokieVersion;
         this.studioRoot = path.resolve(options.studioRoot);
         this.homeService = options.homeService;
-        this.fsBrowseService = options.fsBrowseService ?? new StudioFsBrowseService(this.studioRoot);
+        // Relative paths typed into a Studio path field are resolved by the action the field belongs
+        // to (Build/Export, Save, ...) against process.cwd(). The browser's own resolved-path hint must
+        // use that same base; studioRoot is only this server's installed UI assets directory.
+        this.fsBrowseService = options.fsBrowseService ?? new StudioFsBrowseService(process.cwd());
         this.nativePickerService = options.nativePickerService ?? new StudioNativePickerService();
         this.isLoopbackRequest = options.isLoopbackRequest ?? isLoopbackRequest;
         this.openFolder = options.openFolder ?? openInFileManager;

@@ -26,9 +26,11 @@ export type StudioFsBrowseView =
 // single-user process with full access to the machine it's on (same trust boundary as every other
 // Home/Project path-taking endpoint), so a plain readdir here adds no new exposure.
 //
-// `root` is the directory Studio itself was started in (StudioServerOptions.studioRoot) -- resolvedPath
-// is rendered relative to it (e.g. "./games/foo") whenever it falls inside, and as the root's own
-// absolute path when it *is* the root, so the frontend never has to fall back to a bare "." default.
+// `root` is the server process's working directory -- the same base every relative Build/Export/save
+// destination is resolved against, so this browser/hint can never disagree with the action's own
+// destination. resolvedPath is rendered relative to it (e.g. "./games/foo") whenever it falls inside,
+// and as the root's own absolute path when it *is* the root, so the frontend never has to fall back
+// to a bare "." default.
 export class StudioFsBrowseService {
     private readonly root: string;
     private readonly realpath: (resolvedPath: string) => string;
