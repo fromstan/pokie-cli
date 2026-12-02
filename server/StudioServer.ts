@@ -3118,6 +3118,20 @@ export class StudioServer implements StudioServerHandling {
             return;
         }
         const context = this.currentContext;
+        if (this.projectDashboard?.status === "outcome-source") {
+            this.sendJson(res, 200, {
+                status: "error",
+                message: "Exact math is already supplied by this outcome library's own mode index. Use its Overview mode table, Analysis or Report instead of generating a saved-design exact table.",
+            });
+            return;
+        }
+        if (this.projectDashboard?.status === "artifact") {
+            this.sendJson(res, 200, {
+                status: "error",
+                message: "Exact math is only available for a saved game design or executable package. Open the artifact's source or import it before computing a saved-design exact table.",
+            });
+            return;
+        }
         try {
             const view = await this.exactMathService.get(context.projectRoot);
             if (this.currentContext !== context) {

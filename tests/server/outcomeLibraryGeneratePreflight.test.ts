@@ -37,6 +37,22 @@ describe("StudioOutcomeLibraryGenerateService preflight destinations", () => {
         fs.rmSync(directory, {recursive: true, force: true});
     });
 
+    it("explains that an outcome library is already an outcome source instead of asking to open Studio", async () => {
+        const resolveProject = {
+            resolve: async () => ({type: "outcomeLibrary", rootPath: directory, capabilities: [], provenance: "test"}),
+        };
+        const service = new StudioOutcomeLibraryGenerateService(
+            "2.0.0",
+            undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+            resolveProject as never,
+        );
+
+        const result = await service.registry(directory);
+
+        expect(result).toEqual(expect.objectContaining({status: "load-error", error: expect.stringContaining("already an outcome source")}));
+        expect(result.status === "load-error" ? result.error : "").not.toContain("cannot open POKIE Studio");
+    });
+
     it("keeps the preflight's per-game destination when the start request has no explicit outDir", async () => {
         const service = new StudioOutcomeLibraryGenerateService("2.0.0");
         const estimate = await service.estimate(blueprintPath, {generation: "exact"} as ValidatedOutcomeLibraryGenerateEstimateRequest);
