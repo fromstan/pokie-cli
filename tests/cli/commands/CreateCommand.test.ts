@@ -170,6 +170,39 @@ describe("CreateCommand", () => {
     });
 
     describe("bare/named (the interactive wizard)", () => {
+        it("preflights an explicit existing --out before running the wizard", async () => {
+            let wizardCalled = false;
+            const wizard: GameBlueprintWizarding = {
+                run: () => {
+                    wizardCalled = true;
+                    return Promise.resolve({blueprint: wizardBlueprint, outDir: "existing.json"});
+                },
+            };
+            const {command, writeFile} = createCommand(
+                jest.fn().mockReturnValue(true), undefined, undefined, undefined, undefined, wizard, () => createControllablePrompt("y"), () => true,
+            );
+
+            expect(await command.run(["--out", "existing.json"])).toBe(1);
+            expect(wizardCalled).toBe(false);
+            expect(writeFile).not.toHaveBeenCalled();
+            expect(errorSpy.mock.calls.flat().join("\n")).toContain('"existing.json" already exists');
+        });
+
+        it("warns when the wizard produces npm-unsafe metadata", async () => {
+            const badMetadata = {
+                ...exactPreviewBlueprint,
+                info: {...exactPreviewBlueprint.info, id: "Bad ID", version: "not-semver"},
+            };
+            const wizard = createStubWizard({blueprint: badMetadata, outDir: "bad.json"});
+            const {command} = createCommand(
+                undefined, undefined, undefined, undefined, undefined, wizard, () => createControllablePrompt("y"), () => true,
+            );
+
+            expect(await command.run(["--out", "bad.json"])).toBe(0);
+            expect(logSpy.mock.calls.flat().join("\n")).toContain("warning  package-metadata");
+            expect(logSpy.mock.calls.flat().join("\n")).toContain("will reject this Blueprint");
+        });
+
         it("prints guidance and exits 1 without ever touching the wizard when not run in an interactive terminal", async () => {
             let wizardCalled = false;
             const wizard: GameBlueprintWizarding = {

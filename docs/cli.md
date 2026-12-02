@@ -282,8 +282,9 @@ Options:
  `--out <file>` still picks the destination.
 - `--out <file>` — the wizard's own destination question defaults to this instead of
  `./<info.id>.blueprint.json` (still editable, like every other question); with `--blank`/`--random`, writes
- here directly, without asking. It fails if the destination file already exists — pick a different `--out` path,
- or remove/edit the existing file first.
+ here directly, without asking. An existing explicit `--out` is refused before the wizard starts — pick a different
+ path, or remove/edit the existing file first. If the wizard produces an `info.id`/`info.version` that is not
+ npm-safe, the preview warns that `build --target tsPackage` will reject it; other build targets remain valid.
 
 ### `pokie create [name] --random`
 
