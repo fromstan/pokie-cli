@@ -16,6 +16,7 @@ import {
     OutcomeLibraryFolderReader,
     OutcomeLibraryFolderReading,
     ValidationIssue,
+    describeDestinationFilesystemProblem,
 } from "@fromstan/pokie-core";
 import {CliCommandHandling} from "../CliCommandHandling.js";
 import {assertDeclaredOutcomeLibraryMode} from "./internal/assertDeclaredOutcomeLibraryMode.js";
@@ -489,6 +490,8 @@ export class FairnessCommand implements CliCommandHandling {
                 if ((error as NodeJS.ErrnoException).code === "EEXIST") {
                     throw new Error(`"${out}" already exists. Rerun with --overwrite to replace it.`);
                 }
+                const problem = describeDestinationFilesystemProblem(out, error);
+                if (problem !== undefined) throw new Error(problem);
                 throw error;
             }
         }

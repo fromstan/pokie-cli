@@ -114,6 +114,29 @@ describe("FairnessCommand --out diagnostics", () => {
         expect(fs.readFileSync(index, "utf8")).toBe("{}");
     });
 
+    it("turns an output permission failure into an actionable message", async () => {
+        const seed = path.join(workDir, "server-seed.txt");
+        fs.writeFileSync(seed, "correct horse battery staple");
+        const writeFile = jest.fn(() => {
+            throw Object.assign(new Error("permission denied"), {code: "EACCES"});
+        });
+        const command = new FairnessCommand(
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            () => false,
+            writeFile,
+        );
+
+        await expect(
+            command.run(["seed-commit", seed, "--out", path.join(workDir, "commitment.json")]),
+        ).rejects.toThrow(/POKIE doesn't have permission to use/);
+    });
+
     it("rejects a directory server seed file with a clear message", async () => {
         const seed = path.join(workDir, "seed-directory");
         fs.mkdirSync(seed);
