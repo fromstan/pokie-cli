@@ -19,6 +19,8 @@ import {
 } from "@fromstan/pokie-core";
 import {CliCommandHandling} from "../CliCommandHandling.js";
 import {createCommanderCliCommand, isCommanderHelpDisplay, translateCommanderError} from "./internal/CommanderCliAdapter.js";
+import {isValidNpmPackageName, isValidSemver} from "./internal/packageMetadataValidation.js";
+import {pathEntryExists} from "./internal/pathEntryExists.js";
 import {quoteShellArgument} from "./internal/quoteShellArgument.js";
 
 const USAGE =
@@ -73,6 +75,115 @@ export function defaultDirectoryNeedsConfirmation(resolvedDir: string): boolean 
 function isCompatiblePokiePackage(pkg: PackageJsonLike): boolean {
     const requiredEntry = buildPackageJsonPatch({}, "0.0.0").pokie?.entry;
     return pkg.pokie?.entry !== undefined && pkg.pokie.entry === requiredEntry;
+}
+
+// These overrides are copied into package.json verbatim by GamePackageMerger (its own contract leaves
+// validation to the caller), so an invalid value here would otherwise produce a package that
+// `npm publish` rejects -- while "pokie init" still reports it as prepared and verified. Validate them
+// before any filesystem work, and point at the exact accepted shape instead of silently rewriting what
+// the user typed.
+
+
+// GamePackageMerger parses package.json itself, so a malformed or non-object file used to surface as
+// a bare SyntaxError or "Cannot read properties of null (reading 'name')" with no file name and no
+// next step. Check the common cases first; the merger's own parse remains the authority afterwards.
+function describeExistingPackageJsonProblem(projectRoot: string): string | undefined {
+    const packageJsonPath = path.join(projectRoot, "package.json");
+    if (!fs.existsSync(packageJsonPath)) {
+        return undefined;
+    }
+
+    let stats: fs.Stats;
+    try {
+        stats = fs.statSync(packageJsonPath);
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+            return undefined;
+        }
+        return `"${packageJsonPath}" could not be inspected: ${error instanceof Error ? error.message : String(error)}`;
+    }
+    if (!stats.isFile()) {
+        return `"${packageJsonPath}" is not a regular file. Replace it with a package.json file, then run "pokie init ${quoteShellArgument(projectRoot)}" again.`;
+    }
+
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(fs.readFileSync(packageJsonPath, "utf-8"));
+    } catch (error) {
+        if (error instanceof SyntaxError) {
+            return `"${packageJsonPath}" is not valid JSON: ${error.message}\nFix its JSON syntax, then run "pokie init ${quoteShellArgument(projectRoot)}" again.`;
+        }
+        return `"${packageJsonPath}" could not be read: ${error instanceof Error ? error.message : String(error)}\nFix it, then run "pokie init ${quoteShellArgument(projectRoot)}" again.`;
+    }
+
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+        return `"${packageJsonPath}" must contain a JSON object for POKIE to merge package fields.\nFix it, then run "pokie init ${quoteShellArgument(projectRoot)}" again.`;
+    }
+
+    const record = parsed as Record<string, unknown>;
+    for (const field of ["name", "version"] as const) {
+        if (record[field] !== undefined && typeof record[field] !== "string") {
+            return (
+                `"${packageJsonPath}" has an invalid "${field}" field: expected a string.\n` +
+                `Fix it, then run "pokie init ${quoteShellArgument(projectRoot)}" again.`
+            );
+        }
+    }
+    for (const field of ["scripts", "dependencies", "devDependencies", "pokie"] as const) {
+        const value = record[field];
+        if (value !== undefined && (typeof value !== "object" || value === null || Array.isArray(value))) {
+            return (
+                `"${packageJsonPath}" has an invalid "${field}" field: expected an object.\n` +
+                `Fix it, then run "pokie init ${quoteShellArgument(projectRoot)}" again.`
+            );
+        }
+    }
+
+    return undefined;
+}
+
+function readDeclaredPackageManager(projectRoot: string): string | undefined {
+    try {
+        const parsed = JSON.parse(fs.readFileSync(path.join(projectRoot, "package.json"), "utf-8")) as Record<string, unknown>;
+        return typeof parsed.packageManager === "string" && parsed.packageManager.trim().length > 0
+            ? parsed.packageManager
+            : undefined;
+    } catch {
+        return undefined;
+    }
+}
+
+function validateOverrideValues(parsed: ParsedInitArgs): string | undefined {
+    const overrides = [
+        ["--package-name", parsed.packageName],
+        ["--game-id", parsed.gameId],
+        ["--game-name", parsed.gameName],
+        ["--version", parsed.version],
+    ] as const;
+    const emptyOverride = overrides.find(([, value]) => value !== undefined && value.trim().length === 0);
+    if (emptyOverride !== undefined) {
+        return `${emptyOverride[0]} requires a non-empty value. ${USAGE}`;
+    }
+
+    const packageName = parsed.packageName?.trim();
+    if (packageName !== undefined && packageName.length > 0) {
+        if (!isValidNpmPackageName(packageName)) {
+            return (
+                `--package-name ${JSON.stringify(packageName)} is not a valid npm package name. Use lowercase letters, ` +
+                `digits, hyphens, dots or underscores -- optionally as "@scope/name" -- without spaces or uppercase. ${USAGE}`
+            );
+        }
+    }
+
+    const version = parsed.version?.trim();
+    if (version !== undefined && version.length > 0 && !isValidSemver(version)) {
+        return (
+            `--version ${JSON.stringify(version)} is not a valid semantic version. Use "MAJOR.MINOR.PATCH", optionally ` +
+            `with a prerelease/build suffix (for example "1.2.3-beta.1"). ${USAGE}`
+        );
+    }
+
+    return undefined;
 }
 
 export class InitCommand implements CliCommandHandling {
@@ -199,7 +310,12 @@ export class InitCommand implements CliCommandHandling {
             }
             throw translateCommanderError(error, {
                 unknownOption: (flag) => `Unknown option "${flag}". ${USAGE}`,
-                optionMissingArgument: (flag) => `Unknown option "${flag}". ${USAGE}`,
+                optionMissingArgument: (flag) => {
+                    if (flag === "--package-name" || flag === "--game-id" || flag === "--game-name" || flag === "--version") {
+                        return `${flag} requires a value. ${USAGE}`;
+                    }
+                    return `Unknown option "${flag}". ${USAGE}`;
+                },
             });
         }
         return resultRef.value!;
@@ -211,6 +327,37 @@ export class InitCommand implements CliCommandHandling {
         if (fs.existsSync(projectRoot) && !fs.statSync(projectRoot).isDirectory()) {
             console.error(`"${projectRoot}" is not a directory. Choose a directory to initialize.`);
             return 1;
+        }
+
+        try {
+            if (fs.lstatSync(projectRoot).isSymbolicLink() && !fs.existsSync(projectRoot)) {
+                console.error(`"${projectRoot}" is a symbolic link to a missing target. Create the target or choose another directory.`);
+                return 1;
+            }
+        } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+                throw error;
+            }
+        }
+
+        const overrideProblem = validateOverrideValues(parsed);
+        if (overrideProblem !== undefined) {
+            console.error(overrideProblem);
+            return 1;
+        }
+
+        const packageJsonProblem = describeExistingPackageJsonProblem(projectRoot);
+        if (packageJsonProblem !== undefined) {
+            console.error(packageJsonProblem);
+            return 1;
+        }
+
+        const declaredPackageManager = readDeclaredPackageManager(projectRoot);
+        if (declaredPackageManager !== undefined && !/^npm@/i.test(declaredPackageManager)) {
+            console.error(
+                `Warning: "${projectRoot}/package.json" declares packageManager "${declaredPackageManager}", but ` +
+                    "pokie init prepares with npm and writes package-lock.json. Use npm for this project, or reconcile the lockfile with your package manager afterward.",
+            );
         }
 
         if (this.directoryNeedsConfirmation(projectRoot) && !parsed.yes) {
@@ -241,7 +388,28 @@ export class InitCommand implements CliCommandHandling {
             name: parsed.gameName,
             version: parsed.version,
         };
-        const scaffold = this.merger.merge(projectRoot, overrides);
+        const packageJsonPath = path.join(projectRoot, "package.json");
+        const beforePreparation = {
+            packageJson: fs.existsSync(packageJsonPath) ? fs.readFileSync(packageJsonPath, "utf-8") : undefined,
+            distExisted: fs.existsSync(path.join(projectRoot, "dist")),
+            packageLockExisted: fs.existsSync(path.join(projectRoot, "package-lock.json")),
+            srcExisted: fs.existsSync(path.join(projectRoot, "src")),
+            hadEntries: fs.existsSync(projectRoot) && fs.readdirSync(projectRoot).length > 0,
+        };
+        let scaffold: ScaffoldResult;
+        try {
+            scaffold = this.merger.merge(projectRoot, overrides);
+        } catch (error) {
+            if (error instanceof SyntaxError) {
+                const packageJsonPath = path.join(projectRoot, "package.json");
+                console.error(
+                    `"${packageJsonPath}" is not valid JSON: ${error.message}\n` +
+                        `Fix its JSON syntax, then run "pokie init ${quoteShellArgument(projectRoot)}" again.`,
+                );
+                return 1;
+            }
+            throw error;
+        }
 
         for (const file of scaffold.createdFiles) {
             console.log(`  created  ${file}`);
@@ -251,6 +419,17 @@ export class InitCommand implements CliCommandHandling {
         }
         for (const file of scaffold.skippedFiles) {
             console.log(`  skipped  ${file} (already exists)`);
+        }
+
+        // The scaffold has generated dependency/build trees of its own; keep a fresh repository from
+        // committing them by default. Never overwrite the caller's existing ignore policy.
+        const gitignorePath = path.join(projectRoot, ".gitignore");
+        if (fs.existsSync(projectRoot) && !pathEntryExists(gitignorePath)) {
+            fs.writeFileSync(gitignorePath, "node_modules/\ndist/\n", "utf-8");
+            scaffold.createdFiles.push(".gitignore");
+            console.log("  created  .gitignore");
+        } else if (fs.existsSync(projectRoot) && pathEntryExists(gitignorePath)) {
+            console.log("  skipped  .gitignore (already exists)");
         }
 
         if (!parsed.prepare) {
@@ -296,15 +475,89 @@ export class InitCommand implements CliCommandHandling {
                 }
                 throw error;
             }
-            await this.runVerifyPhase(projectRoot);
+            try {
+                await this.runVerifyPhase(projectRoot);
+            } catch (error) {
+                // A fresh directory has no authored project to restore; keep its scaffold for the normal
+                // fix-and-retry workflow. Only a pre-existing package/source tree gets rolled back.
+                if (beforePreparation.hadEntries) {
+                    this.rollbackFailedVerification(projectRoot, scaffold, beforePreparation);
+                }
+                throw error;
+            }
             controller.signal.throwIfAborted();
-
             this.printPrepared(scaffold, projectRoot);
             return 0;
+        } catch (error) {
+            if (controller.signal.aborted) {
+                console.error(
+                    `Package preparation was cancelled. The scaffold remains in "${projectRoot}"; ` +
+                        `rerun "pokie init ${quoteShellArgument(projectRoot)}" to continue.`,
+                );
+                return 1;
+            }
+            throw error;
         } finally {
             process.off("SIGINT", cancel);
             process.off("SIGTERM", cancel);
         }
+    }
+
+    // Verification happens after merge/install/build. If the user's existing source is not a POKIE
+    // game, leaving the merged package fields, tsconfig/README/src scaffold and compiled dist behind
+    // turns a generic project into a half-converted one. Restore the pre-init files this command owns;
+    // dependency and build caches stay additive but the authored project is usable again.
+    private rollbackFailedVerification(
+        projectRoot: string,
+        scaffold: ScaffoldResult,
+        before: {
+            packageJson: string | undefined;
+            distExisted: boolean;
+            packageLockExisted: boolean;
+            srcExisted: boolean;
+            hadEntries: boolean;
+        },
+    ): void {
+        const packageJsonPath = path.join(projectRoot, "package.json");
+        try {
+            if (before.packageJson === undefined) fs.rmSync(packageJsonPath, {force: true});
+            else fs.writeFileSync(packageJsonPath, before.packageJson, "utf-8");
+        } catch {
+            // The caller's verification error remains the primary diagnostic.
+        }
+        for (const relative of scaffold.createdFiles) {
+            try {
+                fs.rmSync(path.join(projectRoot, relative), {recursive: true, force: true});
+            } catch {
+                // Best-effort recovery: one locked file must not hide the verification failure.
+            }
+        }
+        if (!before.distExisted) {
+            try {
+                fs.rmSync(path.join(projectRoot, "dist"), {recursive: true, force: true});
+            } catch {
+                // Best effort.
+            }
+        }
+        if (!before.packageLockExisted) {
+            try {
+                fs.rmSync(path.join(projectRoot, "package-lock.json"), {force: true});
+            } catch {
+                // Best effort.
+            }
+        }
+        if (!before.srcExisted) {
+            try {
+                fs.rmdirSync(path.join(projectRoot, "src"));
+            } catch {
+                // Keep a non-empty src directory the caller already had or added.
+            }
+        }
+        console.error(
+            `Verification failed after the scaffold was written; POKIE restored the pre-init package.json and removed ` +
+                `the files it created in "${projectRoot}". Dependency caches such as node_modules may remain; remove them ` +
+                `if you want a completely clean tree. Review the package source, then run "pokie init ${quoteShellArgument(projectRoot)}" again.`,
+        );
     }
 
     private async runManagedCommand(
@@ -353,9 +606,13 @@ export class InitCommand implements CliCommandHandling {
         console.log(`Load it anywhere with: loadPokieGame(${JSON.stringify(projectRoot)}) from "@fromstan/pokie-core".`);
         console.log(`Studio opens this code-first package read-only; use a Game Blueprint when you want to edit math visually.`);
         console.log(`\nNext:`);
-        console.log(`  npx --no-install pokie validate ${quotedProjectRoot}`);
-        console.log(`  npx --no-install pokie sim ${quotedProjectRoot} --rounds 10000 --seed demo --out sim.json`);
-        console.log(`  npx --no-install pokie dev ${quotedProjectRoot}`);
+        console.log(`  pokie validate ${quotedProjectRoot}`);
+        console.log(`  pokie sim ${quotedProjectRoot} --rounds 10000 --seed demo --out sim.json`);
+        console.log(`  pokie dev ${quotedProjectRoot}`);
         console.log(`  npm start`);
+        console.log(
+            `\nIf "pokie" is not on PATH (for example when this command ran via npx), use the same commands as ` +
+                `"npx @fromstan/pokie-cli <command>".`,
+        );
     }
 }

@@ -8,6 +8,9 @@ import {
 import {CliCommandHandling} from "../CliCommandHandling.js";
 import {openBrowser} from "../openBrowser.js";
 import {createCommanderCliCommand, isCommanderHelpDisplay, translateCommanderError} from "./internal/CommanderCliAdapter.js";
+import {formatHttpHost, formatHttpUrl} from "./internal/formatHttpUrl.js";
+import {parseNonEmptyHostOption} from "./internal/parseNonEmptyHostOption.js";
+import {MAX_PORT_NUMBER, parsePortNumber} from "./internal/parsePortNumber.js";
 
 const DEFAULT_API_HOST = "127.0.0.1";
 const DEFAULT_API_PORT = 3000;
@@ -75,7 +78,7 @@ export class ClientCommand implements CliCommandHandling {
                 unknownOption: (flag) => `Unknown option "${flag}". ${USAGE}`,
                 optionMissingArgument: (flag) =>
                     flag === "--port" || flag === "--api-port"
-                        ? `${flag} must be a non-negative integer. ${USAGE}`
+                        ? `${flag} must be an integer between 0 and ${MAX_PORT_NUMBER}. ${USAGE}`
                         : `${flag} requires a value. ${USAGE}`,
             });
         }
@@ -86,7 +89,7 @@ export class ClientCommand implements CliCommandHandling {
         const server = this.createServer(this.clientRoot, {
             host: resultRef.host,
             port: resultRef.port,
-            apiAddress: {host: resolvedApiHost, port: resolvedApiPort},
+            apiAddress: {host: formatHttpHost(resolvedApiHost), port: resolvedApiPort},
         });
         let address;
         try {
@@ -95,9 +98,10 @@ export class ClientCommand implements CliCommandHandling {
             throw describeLocalServerStartError(error, "POKIE client UI", "--port");
         }
 
-        console.log(`POKIE client UI listening on http://${address.host}:${address.port}`);
+        const clientUrl = formatHttpUrl(address.host, address.port);
+        console.log(`POKIE client UI listening on ${clientUrl}`);
         console.log(
-            `Talking to a pokie serve API expected at http://${resolvedApiHost}:${resolvedApiPort} — start it separately ` +
+            `Talking to a pokie serve API expected at ${formatHttpUrl(resolvedApiHost, resolvedApiPort)} — start it separately ` +
                 '(e.g. "pokie serve") or use "pokie dev" to run both together.',
         );
         console.log("This browser UI is a local/dev reference workflow, not a casino backend or RGS.");
@@ -107,7 +111,7 @@ export class ClientCommand implements CliCommandHandling {
         // "pokie serve" + "pokie client" workflow would otherwise leave the user to open by hand, so
         // the client-only path never falls behind pokie dev's own "opens a browser" behavior.
         if (!resultRef.noOpen) {
-            this.openBrowserImpl(`http://${address.host}:${address.port}`);
+            this.openBrowserImpl(clientUrl);
         }
     }
 
@@ -119,22 +123,16 @@ export class ClientCommand implements CliCommandHandling {
     private buildCommand(
         resultRef: {host?: string; port?: number; apiHost?: string; apiPort?: number; noOpen?: boolean} = {},
     ): Command {
-        const parsePort = (flag: string) => (value: string) => {
-            const parsed = Number(value);
-            if (!Number.isInteger(parsed) || parsed < 0) {
-                throw new Error(`${flag} must be a non-negative integer. ${USAGE}`);
-            }
-            return parsed;
-        };
+        const parsePort = (flag: string) => (value: string) => parsePortNumber(value, flag, USAGE);
 
         return createCommanderCliCommand("client")
             .description(this.getDescription())
             .argument("<packageRoot>", "game package path for CLI parity with \"pokie serve\"; the client UI itself is game-agnostic")
             .argument("[excess...]", "rejected if present -- this command takes no further positionals")
             .option("--port <number>", "port to listen on (default: 3100; pass 0 for an available port)", parsePort("--port"))
-            .option("--host <string>", "host to listen on (default: loopback only)")
+            .option("--host <string>", "host to listen on (default: loopback only)", parseNonEmptyHostOption("--host", USAGE))
             .option("--api-port <number>", `port of the pokie serve API to talk to (default: ${DEFAULT_API_PORT})`, parsePort("--api-port"))
-            .option("--api-host <string>", `host of the pokie serve API to talk to (default: ${DEFAULT_API_HOST})`)
+            .option("--api-host <string>", `host of the pokie serve API to talk to (default: ${DEFAULT_API_HOST})`, parseNonEmptyHostOption("--api-host", USAGE))
             .option("--no-open", "do not open a browser pointed at the client UI")
             .action(
                 (

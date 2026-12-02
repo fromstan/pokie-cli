@@ -885,8 +885,12 @@ export class StakeEngineCommand implements CliCommandHandling {
     }
 
     private printIssues(issues: ValidationIssue[]): void {
-        for (const issue of issues) {
+        const shown = issues.slice(0, 20);
+        for (const issue of shown) {
             console.error(`  - ${issue.code}: ${issue.message}`);
+        }
+        if (issues.length > shown.length) {
+            console.error(`  ... and ${issues.length - shown.length} more issue(s); fix the ones above and rerun to see the rest.`);
         }
     }
 

@@ -36,7 +36,9 @@ import {OutcomeLibraryCommand} from "./OutcomeLibraryCommand.js";
 import {StakeEngineCommand} from "./StakeEngineCommand.js";
 import {ParCommand} from "./ParCommand.js";
 import {CliCommandHandling} from "../CliCommandHandling.js";
+import {describeOutputDestinationError} from "../internal/describeOutputDestinationError.js";
 import {createCommanderCliCommand, isCommanderHelpDisplay, translateCommanderError} from "./internal/CommanderCliAdapter.js";
+import {isValidNpmPackageName, isValidSemver} from "./internal/packageMetadataValidation.js";
 import {parseNonEmptyPathOption} from "./internal/parseNonEmptyPathOption.js";
 import {quoteShellArgument} from "./internal/quoteShellArgument.js";
 
@@ -63,6 +65,55 @@ const PROJECT_HINT =
 // file extension, every other target's default is just a bare directory name.
 const PAR_WORKBOOK_DEFAULT_EXTENSION = ".xlsx";
 const WASM_DEFAULT_EXTENSION = ".wasm";
+
+function describeTsPackageMetadataProblem(blueprint: GameBlueprint, projectRoot: string): string | undefined {
+    // Empty/non-string fields are the canonical validator's own, more precise diagnostics; only add the
+    // npm-specific restriction once the blueprint has something that would otherwise be a package value.
+    if (typeof blueprint.info.id !== "string" || typeof blueprint.info.version !== "string") return undefined;
+    if (blueprint.info.id.trim().length === 0 || blueprint.info.version.trim().length === 0) return undefined;
+
+    if (!isValidNpmPackageName(blueprint.info.id)) {
+        return (
+            `Blueprint "${projectRoot}" cannot produce a TypeScript package: "info.id" ${JSON.stringify(blueprint.info.id)} ` +
+            'is not a valid npm package name. Use lowercase letters, digits, hyphens, dots or underscores (for example "my-game").'
+        );
+    }
+    if (!isValidSemver(blueprint.info.version)) {
+        return (
+            `Blueprint "${projectRoot}" cannot produce a TypeScript package: "info.version" ${JSON.stringify(blueprint.info.version)} ` +
+            'is not valid semver. Use "MAJOR.MINOR.PATCH", optionally with a prerelease/build suffix (for example "1.2.3-beta.1").'
+        );
+    }
+    return undefined;
+}
+
+// A build target may import/transform its source (PAR, package extraction) before generating package.json,
+// so a source-level Blueprint preflight cannot cover every route. Validate the actual published metadata
+// once and remove the newly-created invalid output rather than leave an unpublishable package behind.
+function describeGeneratedPackageMetadataProblem(outputPath: string, destinationExisted: boolean): string | undefined {
+    const packageJsonPath = path.join(outputPath, "package.json");
+    let parsed: {name?: unknown; version?: unknown};
+    try {
+        parsed = JSON.parse(fs.readFileSync(packageJsonPath, "utf-8")) as {name?: unknown; version?: unknown};
+    } catch {
+        return undefined;
+    }
+
+    const nameProblem = parsed.name !== undefined && (typeof parsed.name !== "string" || !isValidNpmPackageName(parsed.name));
+    const versionProblem = parsed.version !== undefined && (typeof parsed.version !== "string" || !isValidSemver(parsed.version));
+    if (!nameProblem && !versionProblem) return undefined;
+
+    const problem = nameProblem
+        ? `"name" ${JSON.stringify(parsed.name)} is not a valid npm package name`
+        : `"version" ${JSON.stringify(parsed.version)} is not valid semver`;
+    try {
+        fs.rmSync(outputPath, {recursive: true, force: true});
+        if (destinationExisted) fs.mkdirSync(outputPath, {recursive: true});
+    } catch {
+        return `Built package "${outputPath}" has invalid npm metadata (${problem}); it could not be removed automatically, so remove it manually and fix the source metadata.`;
+    }
+    return `Built package "${outputPath}" has invalid npm metadata (${problem}). The invalid output was removed; fix the source metadata and rebuild.`;
+}
 
 type PokieProjectForBuild = Pick<PokieProject, "type" | "rootPath">;
 type ScopeGeneratorSummary = {
@@ -221,8 +272,21 @@ export class BuildCommand implements CliCommandHandling {
             // (malformed, ambiguous, unsupported) propagate unchanged above.
             if (options.target === "outcomeLibrary" || options.target === "stakeAdapter" || options.target === "parWorkbook") {
                 if (generation !== undefined) throw new Error("--exact/--sample/--seed require a recognized generation source, not a standalone descriptor.");
+                let isDirectory = false;
+                try {
+                    isDirectory = fs.statSync(projectPath).isDirectory();
+                } catch {
+                    // A missing file is reported by the descriptor reader with its own context.
+                }
+                if (isDirectory) {
+                    throw new Error(
+                        `"${projectPath}" is a folder, but --target ${options.target} expects a JSON descriptor file. ` +
+                            "Pass the descriptor file itself, or a recognized POKIE project. Run `pokie build --help` for the supported conversions.",
+                    );
+                }
                 const descriptorOut = options.out ?? this.resolveDestination(projectPath, options.target);
                 this.assertFileTargetExtension(options.target, descriptorOut);
+                this.assertDestinationIsNotASymlink(descriptorOut);
                 return this.buildDescriptor(projectPath, options.target, descriptorOut, options.dryRun ?? false, options.details ?? false);
             }
             throw new Error(`"${projectPath}" was not recognized as a POKIE project.\n\n${PROJECT_HINT}`);
@@ -231,38 +295,44 @@ export class BuildCommand implements CliCommandHandling {
         const target = options.target;
         const out = options.out ?? this.resolveDestination(project.rootPath, target);
         this.assertFileTargetExtension(target, out);
-        const conversionPlan = await this.runWithArtifactLifecycle(async lifecycle => {
-            const conversionPlan = target === "stakeAdapter"
-                ? await this.stakeProjection.prepare(project, out, {...lifecycle, outcomeLibraryGeneration: generation})
-                : await this.registry.preparePlan(project, target, {destinationPath: out, outcomeLibraryGeneration: generation, signal: lifecycle.signal});
-            if (conversionPlan.status === "unavailable") {
-                if (conversionPlan.packageExtraction) this.printExtraction(conversionPlan.packageExtraction, options.details ?? false);
-                const compatibility = describeFormatConversionPlanDiagnostic(conversionPlan);
-                const message = conversionPlan.diagnostic!.message;
-                // describeFormatConversionPlanDiagnostic already expands an unsupported boundary
-                // into "<message> Next: <recovery>"; appending the same pair again printed every WASM
-                // conversion rejection twice.
-                if (compatibility !== undefined && (compatibility.startsWith(message) || conversionPlan.diagnostic!.code === "missing-capability")) {
-                    throw new Error(compatibility);
+        this.assertDestinationIsNotASymlink(out);
+        let conversionPlan;
+        try {
+            conversionPlan = await this.runWithArtifactLifecycle(async lifecycle => {
+                const conversionPlan = target === "stakeAdapter"
+                    ? await this.stakeProjection.prepare(project, out, {...lifecycle, outcomeLibraryGeneration: generation})
+                    : await this.registry.preparePlan(project, target, {destinationPath: out, outcomeLibraryGeneration: generation, signal: lifecycle.signal});
+                if (conversionPlan.status === "unavailable") {
+                    if (conversionPlan.packageExtraction) this.printExtraction(conversionPlan.packageExtraction, options.details ?? false);
+                    const compatibility = describeFormatConversionPlanDiagnostic(conversionPlan);
+                    const message = conversionPlan.diagnostic!.message;
+                    // describeFormatConversionPlanDiagnostic already expands an unsupported boundary
+                    // into "<message> Next: <recovery>"; appending the same pair again printed every WASM
+                    // conversion rejection twice.
+                    if (compatibility !== undefined && (compatibility.startsWith(message) || conversionPlan.diagnostic!.code === "missing-capability")) {
+                        throw new Error(compatibility);
+                    }
+                    throw new Error(`${message} Next: ${conversionPlan.diagnostic!.recovery}${compatibility === undefined ? "" : `\n${compatibility}`}`);
                 }
-                throw new Error(`${message} Next: ${conversionPlan.diagnostic!.recovery}${compatibility === undefined ? "" : `\n${compatibility}`}`);
-            }
-            if (conversionPlan.status === "conflict") {
-                throw new Error(describeDestinationConflict(target, conversionPlan.diagnostic!.message));
-            }
+                if (conversionPlan.status === "conflict") {
+                    throw new Error(describeDestinationConflict(target, conversionPlan.diagnostic!.message));
+                }
 
-            if (options.dryRun) {
-                // Blueprint -> tsPackage retains its richer command-owned preview below, which validates the
-                // injected Blueprint reader/validator and renders the complete generated-package summary.
-                // Every other supported cell must validate its own registry source/artifact contract before
-                // the generic dry-run branch can claim success.
-                if (!(target === "tsPackage" && project.type === "blueprint")) {
-                    if (target === "stakeAdapter") await this.stakeProjection.validate(project, conversionPlan);
-                    else await this.registry.validate(target, project, conversionPlan, lifecycle);
+                if (options.dryRun) {
+                    // Blueprint -> tsPackage retains its richer command-owned preview below, which validates the
+                    // injected Blueprint reader/validator and renders the complete generated-package summary.
+                    // Every other supported cell must validate its own registry source/artifact contract before
+                    // the generic dry-run branch can claim success.
+                    if (!(target === "tsPackage" && project.type === "blueprint")) {
+                        if (target === "stakeAdapter") await this.stakeProjection.validate(project, conversionPlan);
+                        else await this.registry.validate(target, project, conversionPlan, lifecycle);
+                    }
                 }
-            }
-            return conversionPlan;
-        });
+                return conversionPlan;
+            });
+        } catch (error) {
+            throw this.describeUnsupportedOutcomeSampling(project, generation, error);
+        }
 
         if (options.target === "tsPackage" && project.type === "blueprint") {
             return this.buildTsPackageFromBlueprint(project, out, options.dryRun ?? false, conversionPlan, options.portable === true, options.details ?? false);
@@ -359,6 +429,26 @@ export class BuildCommand implements CliCommandHandling {
         );
     }
 
+    // POKIE never overwrites through a symlink: a symlinked final destination would otherwise make the
+    // registry stage beside the link and fail later with a misleading "inside a file" rename error.
+    // Reject the link itself up front; a symlinked *parent* directory is still a normal writable location.
+    private assertDestinationIsNotASymlink(destination: string): void {
+        let stats: fs.Stats;
+        try {
+            stats = fs.lstatSync(destination);
+        } catch (error) {
+            if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+                return;
+            }
+            throw error;
+        }
+        if (stats.isSymbolicLink()) {
+            throw new Error(
+                `"${destination}" is a symbolic link. POKIE writes only to a real file or folder; choose its target path or remove the link.`,
+            );
+        }
+    }
+
     private resolveDestination(rootPath: string, target: OutputFormat): string {
         let siblingName: string = target;
         if (target === "parWorkbook") siblingName = `${target}${PAR_WORKBOOK_DEFAULT_EXTENSION}`;
@@ -380,6 +470,15 @@ export class BuildCommand implements CliCommandHandling {
         portable = false,
         details = false,
     ): Promise<number> {
+        if (project.type === "blueprint") {
+            const metadataBlueprint = this.loadBlueprint(project.rootPath) as GameBlueprint;
+            const metadataProblem = describeTsPackageMetadataProblem(metadataBlueprint, project.rootPath);
+            if (metadataProblem !== undefined) {
+                console.error(metadataProblem);
+                return 1;
+            }
+        }
+
         if (dryRun) {
             const blueprint = this.loadBlueprint(project.rootPath);
             const issues = this.validator.validate(blueprint);
@@ -418,6 +517,7 @@ export class BuildCommand implements CliCommandHandling {
             return 0;
         }
 
+        const destinationExisted = fs.existsSync(out);
         let result: {readonly outputPath: string};
         try {
             result = await this.runWithArtifactLifecycle((lifecycle) => this.registry.executePlan(plan, project, out, lifecycle));
@@ -434,6 +534,14 @@ export class BuildCommand implements CliCommandHandling {
                 throw new Error(describeDestinationConflict("tsPackage", error.message));
             }
             throw error;
+        }
+
+        if (path.resolve(result.outputPath) === path.resolve(out)) {
+            const generatedMetadataProblem = describeGeneratedPackageMetadataProblem(result.outputPath, destinationExisted);
+            if (generatedMetadataProblem !== undefined) {
+                console.error(generatedMetadataProblem);
+                return 1;
+            }
         }
 
         // Reading provenance for the CLI summary happens only after the registry has produced the package;
@@ -470,6 +578,19 @@ export class BuildCommand implements CliCommandHandling {
     // Every remaining target is dispatched to the shared registry. A Blueprint -> Outcome request is the one
     // managed lifecycle exception: the requested destination is generated, verified, registered and reopened as
     // the canonical Outcome Project before this method reports it; Blueprint -> Stake then reuses that record.
+    private describeUnsupportedOutcomeSampling(
+        project: PokieProjectForBuild,
+        generation: BuildOutputOptions["outcomeLibraryGeneration"],
+        error: unknown,
+    ): unknown {
+        if (generation === undefined || !("sampled" in generation) || !(error instanceof Error)) return error;
+        if (!/does not implement createExactEnumerationSession\(\)/.test(error.message)) return error;
+        return new Error(
+            `"${project.rootPath}" is a POKIE game package that does not support outcome sampling: it exposes neither ` +
+                'exact enumeration nor a sampleable outcome source. Use "pokie sim" for runtime statistics, or rebuild from an enumerable Blueprint.',
+        );
+    }
+
     private async buildArtifact(
         target: OutputFormat,
         project: PokieProject,
@@ -485,6 +606,7 @@ export class BuildCommand implements CliCommandHandling {
             return 0;
         }
 
+        const destinationExisted = fs.existsSync(out);
         let result;
         try {
             result = await this.runWithArtifactLifecycle((lifecycle) => target === "stakeAdapter"
@@ -494,7 +616,21 @@ export class BuildCommand implements CliCommandHandling {
             if (error instanceof BuildConflictError) {
                 throw new Error(describeDestinationConflict(target, error.message));
             }
-            throw error;
+            // Workbook writers report their underlying filesystem code in `details` while naming the
+            // staging file in their message. Translate that code against the destination the caller asked for.
+            if (typeof (error as {details?: {code?: unknown}} | null)?.details?.code === "string") {
+                const described = describeOutputDestinationError(out, error);
+                if (described !== undefined) throw new Error(described);
+            }
+            throw this.describeUnsupportedOutcomeSampling(project, generation, error);
+        }
+
+        if (target === "tsPackage" && path.resolve(result.outputPath) === path.resolve(out)) {
+            const generatedMetadataProblem = describeGeneratedPackageMetadataProblem(result.outputPath, destinationExisted);
+            if (generatedMetadataProblem !== undefined) {
+                console.error(generatedMetadataProblem);
+                return 1;
+            }
         }
 
         console.log("Build summary:");

@@ -107,6 +107,31 @@ describe("InspectCommand", () => {
         expect(printed).not.toContain("runtime.execute");
     });
 
+    it("hides runnable actions when a package's declared entry does not exist", async () => {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), "pokie-inspect-missing-entry-"));
+        fs.writeFileSync(path.join(root, "package.json"), JSON.stringify({
+            name: "broken",
+            version: "0.1.0",
+            pokie: {entry: "./nope.js"},
+        }));
+        try {
+            const command = new InspectCommand(createStubResolver({...validProject, rootPath: root}));
+
+            expect(await command.run([root])).toBe(0);
+
+            const printed = logSpy.mock.calls.map((call) => call[0]).join("\n");
+            expect(printed).toContain('runtime          unavailable — declared entry "./nope.js" does not exist');
+            expect(printed).toContain("declared runtime entry is missing or unbuilt");
+            expect(printed).toContain("Runtime actions are hidden until the package can be loaded");
+            expect(printed).toContain("Validate the game:");
+            expect(printed).not.toContain("pokie sim");
+            expect(printed).not.toContain("pokie replay");
+            expect(printed).not.toContain("pokie serve");
+        } finally {
+            fs.rmSync(root, {recursive: true, force: true});
+        }
+    });
+
     it("names a missing path as missing", async () => {
         const command = new InspectCommand(createStubResolver(undefined));
 

@@ -21,16 +21,19 @@ import {
     loadPokieWasmFileRuntime,
     describeRuntimePackageLoadError,
     passthroughRuntimePackageResolver,
+    RuntimePackageResolution,
     RuntimePackageResolving,
     UnsupportedProjectOperationError,
 } from "@fromstan/pokie-core";
 import fs from "fs";
 import path from "path";
 import {CliCommandHandling} from "../CliCommandHandling.js";
+import {describeOutputDestinationError} from "../internal/describeOutputDestinationError.js";
 
 import {createCommanderCliCommand, isCommanderHelpDisplay, translateCommanderError} from "./internal/CommanderCliAdapter.js";
 import {parseNonEmptyPathOption} from "./internal/parseNonEmptyPathOption.js";
 import {assertDestinationIsAFile} from "./internal/assertDestinationIsAFile.js";
+import {isMissingPathError} from "./internal/isMissingPathError.js";
 import {canonicalPlannedPath} from "./internal/canonicalPlannedPath.js";
 import {pathEntryExists} from "./internal/pathEntryExists.js";
 
@@ -138,19 +141,65 @@ export class ReplayCommand implements CliCommandHandling {
             return;
         }
 
-        const resolution = await this.resolveRuntimePackageRoot(options.packageRoot);
+        let resolution: RuntimePackageResolution;
+        try {
+            resolution = await this.resolveRuntimePackageRoot(options.packageRoot);
+        } catch (error) {
+            // Replay accepts a Blueprint/package path directly, so a malformed *file* must report the
+            // actionable validate-it diagnostic rather than a raw ENOTDIR from "<file>/package.json".
+            // Directory materialization failures keep their own more specific diagnostics.
+            if ((fs.existsSync(options.packageRoot) && fs.statSync(options.packageRoot).isFile()) || isMissingPathError(error)) {
+                throw describeRuntimePackageLoadError(options.packageRoot, error);
+            }
+            throw error;
+        }
         let game: PokieGame;
         try {
             game = await this.loadGame(resolution.runtimePath);
+        } catch (error) {
+            // A malformed Blueprint/package file is ordinary caller input. A directory package keeps
+            // the loader's own more specific diagnostic instead of the generic validate-it message.
+            if ((fs.existsSync(options.packageRoot) && fs.statSync(options.packageRoot).isFile()) || isMissingPathError(error)) {
+                throw describeRuntimePackageLoadError(options.packageRoot, error);
+            }
+            throw error;
         } finally {
             await resolution.release();
         }
         let descriptor;
         try {
             if (options.recording) {
-                const recording: unknown = JSON.parse(fs.readFileSync(options.recording, "utf-8"));
-                validateAuditReplayDescriptor(recording, game);
-                descriptor = new ReplayRecorder().replay(game, recording.audit);
+                let recording: unknown;
+                try {
+                    recording = JSON.parse(fs.readFileSync(options.recording, "utf-8"));
+                } catch (error) {
+                    throw new Error(
+                        `Cannot read replay recording "${options.recording}": ${error instanceof Error ? error.message : String(error)}. ` +
+                            "Choose a readable JSON replay recording and retry.",
+                    );
+                }
+                const auditStatus = typeof recording === "object" && recording !== null && !Array.isArray(recording)
+                    ? (recording as Record<string, unknown>).auditStatus
+                    : undefined;
+                if (typeof recording !== "object" || recording === null || Array.isArray(recording) || !("audit" in recording)) {
+                    throw new Error(
+                        `"${options.recording}" does not contain a complete audit envelope` +
+                            (typeof auditStatus === "string" ? ` (auditStatus: "${auditStatus}")` : "") +
+                            ". A seed-forward replay descriptor cannot be used with --recording; export a recorded audit round, or rerun with --seed/--round.",
+                    );
+                }
+                try {
+                    validateAuditReplayDescriptor(recording, game);
+                    descriptor = new ReplayRecorder().replay(game, recording.audit);
+                } catch (error) {
+                    const detail = error instanceof Error
+                        ? error.message.replace(/^audit-structure at \$:\s*(?:InvalidJsonValueError:\s*)?/, "")
+                        : String(error);
+                    throw new Error(
+                        `"${options.recording}" is not a valid audit recording: ${detail}. ` +
+                            "Export a complete recorded audit round, or rerun with --seed/--round.",
+                    );
+                }
             } else descriptor = this.recorder.record({game, seed: options.seed, round: options.round, unit: options.unit, betModeId: options.mode});
         } finally {
             await releasePokieGame(game);
@@ -158,7 +207,7 @@ export class ReplayCommand implements CliCommandHandling {
         const json = JSON.stringify(descriptor, null, 4);
 
         if (options.out) {
-            this.writeFile(options.out, json);
+            this.writeReplayOutput(options.out, json);
         }
 
         console.log(json);
@@ -216,7 +265,7 @@ export class ReplayCommand implements CliCommandHandling {
                 ...(canSerialize ? {stateAfter: state as unknown as Record<string, unknown>} : {}),
             };
             const json = JSON.stringify(descriptor, null, 4);
-            if (options.out) this.writeFile(options.out, json);
+            if (options.out) this.writeReplayOutput(options.out, json);
             console.log(json);
             // Keep stdout valid JSON (including for scripts) while naming the two different totals a reader sees.
             console.error(`Totals are cumulative through round ${options.round}; artifact.totalWin is round ${options.round} only.`);
@@ -270,6 +319,9 @@ export class ReplayCommand implements CliCommandHandling {
             .addHelpText("after", "\nWASM: --round N replays N rounds and reports cumulative totalBet/totalWin.\nUse the same explicit --seed as run/sim; declared features support --mode and --unit logical-round.\nExample: pokie sim game.wasm --rounds 6 --workers 1 --seed demo --format json\n         pokie replay game.wasm --round 6 --seed demo\n")
             .action(
                 (packageRoot: string, excess: string[], options: {seed?: string; round?: number; out?: string; format?: string; mode?: string; unit?: "step" | "logical-round"; recording?: string}) => {
+                    if (!packageRoot) {
+                        throw new Error(USAGE);
+                    }
                     if (excess.length > 0) {
                         throw new Error(`Unknown option "${excess[0]}". ${USAGE}`);
                     }
@@ -298,12 +350,22 @@ export class ReplayCommand implements CliCommandHandling {
 
         const json = JSON.stringify(result.descriptor, null, 4);
         if (options.out) {
-            this.writeFile(options.out, json);
+            this.writeReplayOutput(options.out, json);
         }
 
         console.log(json);
         if (options.out) {
             console.log(`\nReplay written to "${options.out}".`);
+        }
+    }
+
+    private writeReplayOutput(out: string, json: string): void {
+        try {
+            this.writeFile(out, json);
+        } catch (error) {
+            const described = describeOutputDestinationError(out, error);
+            if (described !== undefined) throw new Error(described);
+            throw error;
         }
     }
 
@@ -313,6 +375,13 @@ export class ReplayCommand implements CliCommandHandling {
     private assertReplayOutputAvailable(packageRoot: string, out: string | undefined): void {
         if (out === undefined) return;
         assertDestinationIsAFile(out);
+        const outputDirectory = path.dirname(out);
+        if (!fs.existsSync(outputDirectory)) {
+            throw new Error(
+                `Cannot write replay to "${out}" because its folder "${outputDirectory}" does not exist. ` +
+                    "Create the folder or choose a different --out path.",
+            );
+        }
         if (pathEntryExists(out)) {
             throw new Error(`Cannot write replay to "${out}" because that destination already exists. Choose a new unused --out path.`);
         }

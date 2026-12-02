@@ -43,6 +43,15 @@ describe("explicitly empty --out values", () => {
         await expect(Promise.resolve().then(() => create().run(args))).rejects.toThrow(/--out requires a non-empty .*path/);
     });
 
+    it("rejects another option token as --out instead of creating a file or folder named like that option", async () => {
+        await expect(new BuildCommand("2.0.0").run(["missing.json", "--target", "tsPackage", "--out", "--dry-run"])).rejects.toThrow(
+            /--out requires a path, not another option/,
+        );
+        await expect(new CreateCommand("2.0.0").run(["placeholder", "--blank", "--out", "--dry-run"])).rejects.toThrow(
+            /--out requires a path, not another option/,
+        );
+    });
+
     it("reports empty --out for optimize as an invalid request instead of silently discarding a candidate", async () => {
         const log = jest.spyOn(console, "log").mockImplementation(() => undefined);
         try {

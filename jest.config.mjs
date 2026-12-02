@@ -3,7 +3,6 @@ import {createRequire} from "node:module";
 
 const require = createRequire(import.meta.url);
 const coreRoot = path.dirname(require.resolve("@fromstan/pokie-core/package.json"));
-const studioRoot = path.dirname(require.resolve("@fromstan/pokie-studio/package.json"));
 
 // The tests exercise the published packages' TypeScript sources through ts-jest. That keeps one
 // module graph inside Jest while still resolving every dependency from node_modules, never from a
@@ -13,7 +12,7 @@ const moduleNameMapper = {
     "^@fromstan/pokie-core/wasm$": path.join(coreRoot, "src/wasm/browser.ts"),
     "^@fromstan/pokie-core/client/player$": path.join(coreRoot, "src/client/player/index.ts"),
     "^@fromstan/pokie-core$": path.join(coreRoot, "src/index.ts"),
-    "^@fromstan/pokie-studio$": path.join(studioRoot, "dist/server/index.js"),
+    "^@fromstan/pokie-studio$": path.join(process.cwd(), "server/index.ts"),
     "^(\\.{1,2}/.+)\\.js$": "$1",
 };
 
@@ -24,7 +23,7 @@ export default {
     transform: {
         "^.+\\.tsx?$": ["ts-jest", {tsconfig: "tsconfig.test.json"}],
     },
-    transformIgnorePatterns: ["/node_modules/(?!@fromstan/pokie-core|@fromstan/pokie-studio)"],
+    transformIgnorePatterns: ["/node_modules/(?!@fromstan/pokie-core)"],
     moduleNameMapper,
-    testMatch: ["<rootDir>/tests/cli/**/*.test.ts"],
+    testMatch: ["<rootDir>/tests/cli/**/*.test.ts", "<rootDir>/tests/server/**/*.test.ts"],
 };

@@ -20,8 +20,11 @@ import {
     createDefaultStudioProjectRegistrationService,
     createStudioEntryModuleLoader,
     StudioGameRuntimeCache,
-} from "@fromstan/pokie-studio";
+} from "../../server/index.js";
 import {createCommanderCliCommand, isCommanderHelpDisplay, translateCommanderError} from "./internal/CommanderCliAdapter.js";
+import {formatHttpUrl} from "./internal/formatHttpUrl.js";
+import {parseNonEmptyHostOption} from "./internal/parseNonEmptyHostOption.js";
+import {MAX_PORT_NUMBER, parsePortNumber} from "./internal/parsePortNumber.js";
 
 type StudioOptions = {
     projectRoot?: string;
@@ -123,6 +126,10 @@ export class StudioCommand implements CliCommandHandling {
             }
             throw error;
         }
+        if (this.studioRoot.length === 0) {
+            throw new Error("POKIE Studio is not installed. Install @fromstan/pokie-studio or @fromstan/pokie before running `pokie` without a terminal command.");
+        }
+
         const context = this.contextResolver.resolve(options.projectRoot);
 
         const server = this.createServer({
@@ -145,11 +152,12 @@ export class StudioCommand implements CliCommandHandling {
             throw describeLocalServerStartError(error, "POKIE Studio", "--port");
         });
 
-        console.log(`POKIE Studio listening on http://${address.host}:${address.port}`);
+        const studioUrl = formatHttpUrl(address.host, address.port);
+        console.log(`POKIE Studio listening on ${studioUrl}`);
         console.log("Keep this terminal window open while you use Studio. Closing it stops the local server.");
 
         if (!options.noOpen) {
-            this.openBrowserImpl(`http://${address.host}:${address.port}`);
+            this.openBrowserImpl(studioUrl);
         }
 
         this.registerShutdown(server);
@@ -173,14 +181,10 @@ export class StudioCommand implements CliCommandHandling {
             .description(this.getDescription())
             .argument("[projectRoot]", "a game package/blueprint to open on launch (default: the Studio home screen)")
             .argument("[excess...]", "rejected if present -- this command takes no further positionals")
-            .option("--port <number>", "port to listen on (default: an available port)", (value: string) => {
-                const parsed = Number(value);
-                if (!Number.isInteger(parsed) || parsed < 0) {
-                    throw new Error(`--port must be a non-negative integer. ${USAGE}`);
-                }
-                return parsed;
-            })
-            .option("--host <string>", "host to listen on (default: loopback only)")
+            .option("--port <number>", "port to listen on (default: an available port)", (value: string) =>
+                parsePortNumber(value, "--port", USAGE),
+            )
+            .option("--host <string>", "host to listen on (default: loopback only)", parseNonEmptyHostOption("--host", USAGE))
             .option("--no-open", "do not open a browser pointed at Studio")
             .action((projectRoot: string | null, excess: string[], options: {port?: number; host?: string; open?: boolean}) => {
                 if (excess.length > 0) {
@@ -222,7 +226,7 @@ export class StudioCommand implements CliCommandHandling {
                 unknownOption: (flag) => `Unknown option "${flag}". ${USAGE}`,
                 optionMissingArgument: (flag) => {
                     if (flag === "--port") {
-                        return `--port must be a non-negative integer. ${USAGE}`;
+                        return `--port must be an integer between 0 and ${MAX_PORT_NUMBER}. ${USAGE}`;
                     }
                     if (flag === "--host") {
                         return `--host requires a value. ${USAGE}`;

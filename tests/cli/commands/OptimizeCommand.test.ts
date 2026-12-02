@@ -2,6 +2,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import {OptimizeCommand} from "../../../cli/commands/OptimizeCommand.js";
+import {ProjectTargetResolver, jsonHash, projectRevision} from "@fromstan/pokie-core";
 import type {ProjectOptimizationService} from "@fromstan/pokie-core";
 
 const request = {
@@ -87,6 +88,84 @@ describe("OptimizeCommand progress", () => {
         expect(printed).not.toContain("Optimize warning");
     });
 
+    it("rejects an occupied --out before starting the search", async () => {
+        const blueprintFile = path.join(directory, "game.blueprint.json");
+        fs.writeFileSync(blueprintFile, JSON.stringify({
+            info: {id: "output-slot", name: "Output Slot", version: "0.1.0"},
+            reels: 3, rows: 2, symbols: ["A", "B", "C"],
+            paytable: {A: {"3": 5}, B: {"3": 3}, C: {"3": 1}},
+            reelStrips: [["A", "B", "C"], ["A", "B", "C"], ["A", "B", "C"]],
+            availableBets: [1],
+        }));
+        const policyFile = path.join(directory, "policy.json");
+        fs.writeFileSync(policyFile, JSON.stringify(request));
+        const output = path.join(directory, "existing.json");
+        fs.writeFileSync(output, "sentinel");
+        const service = {optimize: jest.fn()} as unknown as ProjectOptimizationService;
+
+        expect(await new OptimizeCommand(service).run([blueprintFile, "--policy", policyFile, "--out", output])).toBe(3);
+        expect(service.optimize).not.toHaveBeenCalled();
+        expect(fs.readFileSync(output, "utf8")).toBe("sentinel");
+    });
+
+    it("leaves the authored source unchanged when apply selects the existing value", async () => {
+        const blueprintFile = path.join(directory, "noop.blueprint.json");
+        fs.writeFileSync(blueprintFile, JSON.stringify({
+            info: {id: "noop-slot", name: "Noop Slot", version: "0.1.0"},
+            reels: 3, rows: 2, symbols: ["A", "B", "C"],
+            paytable: {A: {"3": 5}, B: {"3": 3}, C: {"3": 1}},
+            reelStrips: [["A", "B", "C"], ["A", "B", "C"], ["A", "B", "C"]],
+            availableBets: [1],
+        }));
+        const before = fs.readFileSync(blueprintFile);
+        const project = await new ProjectTargetResolver().resolve(blueprintFile, {readConfigurationProvenance: false});
+        if (project === undefined) throw new Error("Expected a resolved Blueprint project.");
+        const sourceRevision = projectRevision(project);
+        const requestRevision = jsonHash(request);
+        const candidate = {
+            path: blueprintFile,
+            type: "blueprint" as const,
+            revision: "sha256:candidate",
+            sourcePath: project.rootPath,
+            sourceRevision,
+            requestRevision,
+        };
+        const evidence = {
+            version: 1 as const,
+            sourceRevision,
+            adapter: "blueprint:v1",
+            strategy: "exact-finite-v1" as const,
+            request,
+            domainSize: "1",
+            evaluated: 1,
+            rejected: 0,
+            consumedWork: 1,
+            exhaustive: true,
+            numericRepresentation: "IEEE-754 binary64 moments; native integer weights preserved" as const,
+            evaluations: [],
+            diff: [{path: "/paytable/A/3", before: 5, after: 5}],
+            definitionDiff: {status: "identical" as const, scope: "declared-effective-model" as const, changes: []},
+        };
+        const reviewFile = path.join(directory, "review.json");
+        fs.writeFileSync(reviewFile, JSON.stringify({
+            status: "success",
+            evidence,
+            review: {sourcePath: project.rootPath, sourceRevision, candidateRevision: candidate.revision, requestRevision},
+        }));
+        const service = {
+            optimize: jest.fn(() => Promise.resolve({status: "success", diagnostics: [], evidence, candidate})),
+            apply: jest.fn(),
+            discard: jest.fn(() => Promise.resolve()),
+        } as unknown as ProjectOptimizationService;
+
+        expect(await new OptimizeCommand(service).run([blueprintFile, "--apply", reviewFile])).toBe(0);
+        expect(service["apply"]).not.toHaveBeenCalled();
+        expect(fs.readFileSync(blueprintFile)).toEqual(before);
+        expect(JSON.parse(logSpy.mock.calls[0][0]).diagnostics).toEqual(expect.arrayContaining([
+            expect.objectContaining({path: "apply", message: expect.stringContaining("authored source was left unchanged")}),
+        ]));
+    });
+
     it("keeps stderr machine-readable with --progress", async () => {
         const blueprintFile = path.join(directory, "game.blueprint.json");
         fs.writeFileSync(blueprintFile, JSON.stringify({
@@ -141,6 +220,28 @@ describe("OptimizeCommand --apply", () => {
     afterEach(() => {
         fs.rmSync(directory, {recursive: true, force: true});
         logSpy.mockRestore();
+    });
+
+    it("turns a missing option value into a friendly invalid-request diagnostic", async () => {
+        const exitCode = await new OptimizeCommand().run(["source.blueprint.json", "--policy"]);
+
+        const result = JSON.parse(logSpy.mock.calls[0][0]);
+        expect(exitCode).toBe(3);
+        expect(result.status).toBe("invalid");
+        expect(result.diagnostics).toEqual([
+            expect.objectContaining({path: "policy", message: expect.stringContaining("--policy requires a value")}),
+        ]);
+    });
+
+    it("turns an unknown option into a friendly invalid-request diagnostic", async () => {
+        const exitCode = await new OptimizeCommand().run(["source.blueprint.json", "--bogus"]);
+
+        const result = JSON.parse(logSpy.mock.calls[0][0]);
+        expect(exitCode).toBe(3);
+        expect(result.status).toBe("invalid");
+        expect(result.diagnostics).toEqual([
+            expect.objectContaining({path: "bogus", message: expect.stringContaining('Unknown option "--bogus"')}),
+        ]);
     });
 
     it("reuses evidence.request from a reviewed optimize output when --policy is omitted", async () => {

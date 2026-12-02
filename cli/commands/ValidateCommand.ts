@@ -9,6 +9,7 @@ import {
     PokieGamePackageValidating,
     PokieGamePackageValidationReport,
     PokieGamePackageValidator,
+    ParSheetImporter,
     ProjectTargetMalformedError,
     ProjectResolving,
     ProjectTargetUnsupportedError,
@@ -39,7 +40,7 @@ import {parseNonEmptyPathOption} from "./internal/parseNonEmptyPathOption.js";
 class ValidationLeaseCleanupError extends Error {}
 
 type ValidateFormat = "summary" | "json";
-type ValidateProjectKind = "blueprint" | "outcome-library" | "stake-engine" | "package" | "wasm" | "unknown";
+type ValidateProjectKind = "blueprint" | "outcome-library" | "stake-engine" | "package" | "wasm" | "par-workbook" | "unknown";
 type ValidateDiagnostic = Required<Pick<ValidationIssue, "code" | "severity" | "message" | "path" | "suggestion">> &
     Pick<ValidationIssue, "details">;
 
@@ -139,8 +140,18 @@ export class ValidateCommand implements CliCommandHandling {
             throw translateCommanderError(error, {
                 missingArgument: USAGE,
                 unknownOption: (flag) => `Unknown option "${flag}". ${USAGE}`,
-                optionMissingArgument: (flag) =>
-                    flag === "--format" ? `--format only supports "json". ${USAGE}` : `--out requires a file path. ${USAGE}`,
+                optionMissingArgument: (flag) => {
+                    switch (flag) {
+                        case "--format":
+                            return `--format only supports "json". ${USAGE}`;
+                        case "--out":
+                            return `--out requires a file path. ${USAGE}`;
+                        case "--analysis-limit":
+                            return `--analysis-limit must be an integer in [1, 10000000]. ${USAGE}`;
+                        default:
+                            return `Unknown option "${flag}". ${USAGE}`;
+                    }
+                },
             });
         }
 
@@ -274,7 +285,7 @@ export class ValidateCommand implements CliCommandHandling {
             if (!fs.existsSync(packageRoot)) {
                 return this.usesDefaultValidationServices() ? this.missingProjectReport(packageRoot) : this.validatePackage(packageRoot, signal, limits);
             }
-            if (path.extname(packageRoot).toLowerCase() === ".xlsx") return this.validatePackage(packageRoot, signal, limits);
+            if (path.extname(packageRoot).toLowerCase() === ".xlsx") return this.validateParWorkbook(packageRoot, signal, limits);
             return this.notRecognizedReport(packageRoot);
         }
         switch (project.type) {
@@ -283,8 +294,7 @@ export class ValidateCommand implements CliCommandHandling {
             case "outcomeLibrary": return this.validateOutcomeLibrary(packageRoot, deep);
             case "stakeAdapter": return this.validateStakeEngineExport(packageRoot);
             case "wasm": return this.validateWasm(project);
-            // PAR workbooks are validated through their owned runtime/intermediate, exactly as before.
-            case "parWorkbook": return this.validatePackage(packageRoot, signal, limits);
+            case "parWorkbook": return this.validateParWorkbook(packageRoot, signal, limits);
             default: return this.notRecognizedReport(packageRoot);
         }
     }
@@ -448,6 +458,30 @@ export class ValidateCommand implements CliCommandHandling {
         }
 
         return {...this.reportFromIssues(blueprintPath, "blueprint", new GameBlueprintValidator().validate(source)), advanced};
+    }
+
+    private async validateParWorkbook(
+        workbookPath: string,
+        signal?: AbortSignal,
+        limits?: Partial<AdvancedAnalysisLimits>,
+    ): Promise<ValidateReport> {
+        try {
+            const result = await new ParSheetImporter().importFromFile(workbookPath);
+            if (result.issues.some((issue) => issue.severity === "error")) {
+                return this.reportFromIssues(workbookPath, "par-workbook", result.issues);
+            }
+        } catch (error) {
+            return this.failedReport(
+                workbookPath,
+                "par-workbook",
+                "parsheet-read-failed",
+                `The PAR workbook at "${workbookPath}" could not be read: ${error instanceof Error ? error.message : String(error)}`,
+                'Fix the workbook or re-export it with "pokie par export", then run validate again.',
+                workbookPath,
+            );
+        }
+        // A valid workbook keeps the existing owned-runtime validation path (including advanced analysis).
+        return this.validatePackage(workbookPath, signal, limits);
     }
 
     private async validatePackage(

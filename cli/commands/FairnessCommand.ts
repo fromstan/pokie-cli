@@ -1,5 +1,6 @@
 import {Command} from "commander";
 import fs from "fs";
+import path from "path";
 import {
     computeFairnessCommitment,
     computeFairnessServerSeedCommitment,
@@ -17,14 +18,17 @@ import {
     ValidationIssue,
 } from "@fromstan/pokie-core";
 import {CliCommandHandling} from "../CliCommandHandling.js";
+import {describeOutputDestinationError} from "../internal/describeOutputDestinationError.js";
 import {assertDeclaredOutcomeLibraryMode} from "./internal/assertDeclaredOutcomeLibraryMode.js";
 import {assertDestinationIsAFile} from "./internal/assertDestinationIsAFile.js";
+import {canonicalPlannedPath} from "./internal/canonicalPlannedPath.js";
 import {CommanderErrorMessages, createCommanderCliCommand, isCommanderHelpDisplay, translateCommanderError} from "./internal/CommanderCliAdapter.js";
 import {normalizeServerSeedFileContents} from "./internal/normalizeServerSeedFileContents.js";
 import {parseCanonicalNonNegativeInteger} from "./internal/parseCanonicalNonNegativeInteger.js";
 import {parseNonEmptyPathOption} from "./internal/parseNonEmptyPathOption.js";
 import {pathEntryExists} from "./internal/pathEntryExists.js";
 import {readJsonFileWithContext} from "./internal/readJsonFileWithContext.js";
+import {writeOutputFileAtomically} from "./internal/writeOutputFile.js";
 
 const VERIFY_USAGE = "Usage: pokie fairness verify <proof.json> --commitment <commitment.json> --source <folder>";
 const SEED_COMMIT_USAGE = "Usage: pokie fairness seed-commit <serverSeed.txt> [--out <file>] [--overwrite]";
@@ -87,7 +91,7 @@ export class FairnessCommand implements CliCommandHandling {
     private readonly computeCommitment: (input: FairnessCommitmentInput) => FairnessCommitment;
     private readonly readTextFile: (filePath: string) => string;
     private readonly fileExists: (filePath: string) => boolean;
-    private readonly writeFile: (filePath: string, contents: string) => void;
+    private readonly writeFile: (filePath: string, contents: string, exclusive?: boolean) => void;
 
     constructor(
         verifier: FairnessRoundProofVerifying = new FairnessRoundProofVerifier(),
@@ -98,7 +102,8 @@ export class FairnessCommand implements CliCommandHandling {
         computeCommitment: (input: FairnessCommitmentInput) => FairnessCommitment = computeFairnessCommitment,
         readTextFile: (filePath: string) => string = (filePath) => fs.readFileSync(filePath, "utf-8"),
         fileExists: (filePath: string) => boolean = (filePath) => pathEntryExists(filePath),
-        writeFile: (filePath: string, contents: string) => void = (filePath, contents) => fs.writeFileSync(filePath, contents, "utf-8"),
+        writeFile: (filePath: string, contents: string, exclusive?: boolean) => void = (filePath, contents, exclusive = false) =>
+            writeOutputFileAtomically(filePath, contents, exclusive),
     ) {
         this.verifier = verifier;
         this.loadJson = loadJson;
@@ -349,6 +354,7 @@ export class FairnessCommand implements CliCommandHandling {
     }
 
     private runSeedCommit(options: SeedCommitOptions): number {
+        this.assertOutputIsNotInput(options.out, [options.serverSeedPath]);
         const serverSeed = this.readServerSeedFile(options.serverSeedPath);
 
         const commitment = this.computeServerSeedCommitment({serverSeed});
@@ -357,6 +363,8 @@ export class FairnessCommand implements CliCommandHandling {
     }
 
     private async runCommit(options: CommitOptions): Promise<number> {
+        this.assertOutputIsNotInput(options.out, [options.serverSeedCommitmentPath]);
+        this.assertOutputOutsideSource(options.out, options.sourceLibraryDir);
         const serverSeedCommitment = readJsonFileWithContext<FairnessServerSeedCommitment>(
             this.loadJson,
             options.serverSeedCommitmentPath,
@@ -391,6 +399,8 @@ export class FairnessCommand implements CliCommandHandling {
     }
 
     private async runReveal(options: RevealOptions): Promise<number> {
+        this.assertOutputIsNotInput(options.out, [options.commitmentPath, options.serverSeedPath]);
+        this.assertOutputOutsideSource(options.out, options.sourceLibraryDir);
         const commitment = readJsonFileWithContext<FairnessCommitment>(
             this.loadJson,
             options.commitmentPath,
@@ -427,6 +437,29 @@ export class FairnessCommand implements CliCommandHandling {
         return 0;
     }
 
+    private assertOutputIsNotInput(out: string | undefined, inputs: string[]): void {
+        if (out === undefined) return;
+        const outputPath = canonicalPlannedPath(out);
+        for (const input of inputs) {
+            if (canonicalPlannedPath(input) === outputPath) {
+                throw new Error(`Cannot write "${out}" because it is also an input file. Choose a different --out path.`);
+            }
+        }
+    }
+
+    private assertOutputOutsideSource(out: string | undefined, sourceDirectory: string): void {
+        if (out === undefined || !fs.existsSync(out)) return;
+        const sourceRoot = canonicalPlannedPath(sourceDirectory);
+        const outputPath = canonicalPlannedPath(out);
+        const relative = path.relative(sourceRoot, outputPath);
+        if (relative === "" || (!relative.startsWith(".." + path.sep) && relative !== ".." && !path.isAbsolute(relative))) {
+            throw new Error(
+                `Cannot write "${out}" because it would replace an existing file inside source "${sourceDirectory}". ` +
+                    "Choose a different --out path.",
+            );
+        }
+    }
+
     // Shared by seed-commit/commit/reveal: refuses to silently replace an existing --out file (same
     // "explicit override, never a silent overwrite" convention StudioBlueprintService.save()/
     // exportParSheet() already enforce via their own `overwrite` flag, just spelled as a CLI flag here),
@@ -441,10 +474,26 @@ export class FairnessCommand implements CliCommandHandling {
             // A directory is never a valid artifact file, even with --overwrite; report it before the
             // existing-file check so --overwrite advice is not offered for something it cannot replace.
             assertDestinationIsAFile(out);
+            const outputDirectory = path.dirname(out);
+            if (!fs.existsSync(outputDirectory)) {
+                throw new Error(
+                    `Cannot write "${out}" because its folder "${outputDirectory}" does not exist. ` +
+                        "Create the folder or choose a different --out path.",
+                );
+            }
             if (!overwrite && this.fileExists(out)) {
                 throw new Error(`"${out}" already exists. Rerun with --overwrite to replace it.`);
             }
-            this.writeFile(out, json);
+            try {
+                this.writeFile(out, json, !overwrite);
+            } catch (error) {
+                if ((error as NodeJS.ErrnoException).code === "EEXIST") {
+                    throw new Error(`"${out}" already exists. Rerun with --overwrite to replace it.`);
+                }
+                const problem = describeOutputDestinationError(out, error);
+                if (problem !== undefined) throw new Error(problem);
+                throw error;
+            }
         }
 
         console.log(json);
@@ -465,6 +514,9 @@ export class FairnessCommand implements CliCommandHandling {
         try {
             return normalizeServerSeedFileContents(this.readTextFile(filePath));
         } catch (error) {
+            if ((error as NodeJS.ErrnoException | null)?.code === "EISDIR") {
+                throw new Error(`"${filePath}": is not a regular file; provide a plain text file containing the server seed.`);
+            }
             throw new Error(`"${filePath}": ${error instanceof Error ? error.message : String(error)}`);
         }
     }

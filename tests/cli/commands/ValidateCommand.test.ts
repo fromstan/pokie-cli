@@ -91,6 +91,12 @@ describe("ValidateCommand", () => {
         await expect(command.run(["./game", "--out"])).rejects.toThrow(/--out requires a file path/);
     });
 
+    it("names --analysis-limit when it has no value", async () => {
+        const command = new ValidateCommand(createStubValidator(validReport));
+
+        await expect(command.run(["./game", "--analysis-limit"])).rejects.toThrow(/--analysis-limit must be an integer in \[1, 10000000\]/);
+    });
+
     it("prints a contract summary and reports unavailable advanced source separately", async () => {
         const validator = createStubValidator(validReport);
         const command = new ValidateCommand(validator);
@@ -887,6 +893,28 @@ it("reports an oversized source as inconclusive before structural parsing or rep
         expect(await new ValidateCommand().run([file, "--format", "json"])).toBe(2);
         expect(JSON.parse(log.mock.calls[0][0])).toMatchObject({valid: false, advanced: {status: "budget-exhausted", structuralValid: null, verdict: "inconclusive"}});
         expect(fs.readFileSync(file, "utf8")).toBe(bytes);
+    } finally {
+        log.mockRestore();
+        fs.rmSync(root, {recursive: true, force: true});
+    }
+});
+
+it("classifies a malformed PAR workbook as a PAR-sheet problem, not a broken package", async () => {
+    const {default: ExcelJS} = await import("@xlvane/exceljs");
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "validate-malformed-par-"));
+    const file = path.join(root, "blank.par.xlsx");
+    const log = jest.spyOn(console, "log").mockImplementation(() => undefined);
+    try {
+        const workbook = new ExcelJS.Workbook();
+        workbook.addWorksheet("Nope").addRow(["x"]);
+        await workbook.xlsx.writeFile(file);
+
+        expect(await new ValidateCommand().run([file, "--format", "json"])).toBe(1);
+        const report = JSON.parse(log.mock.calls[0][0]);
+        expect(report.project.kind).toBe("par-workbook");
+        expect(report.valid).toBe(false);
+        expect(report.errors.some((issue: {code: string}) => issue.code.startsWith("parsheet-"))).toBe(true);
+        expect(report.errors.some((issue: {code: string}) => issue.code.includes("pokie-package"))).toBe(false);
     } finally {
         log.mockRestore();
         fs.rmSync(root, {recursive: true, force: true});

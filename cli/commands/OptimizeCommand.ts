@@ -3,6 +3,7 @@ import {jsonHash, projectRevision} from "@fromstan/pokie-core";
 import {OptimizationCancelledError} from "@fromstan/pokie-core";
 import {BuildCancelledError} from "@fromstan/pokie-core";
 import fs from "fs";
+import path from "path";
 import {Command} from "commander";
 import type {CliCommandHandling} from "../CliCommandHandling.js";
 import {ProjectTargetResolver} from "@fromstan/pokie-core";
@@ -20,6 +21,9 @@ import {
 } from "@fromstan/pokie-core";
 import type {OptimizationEvidence, OptimizationRequest, OptimizationResult} from "@fromstan/pokie-core";
 import {createCommanderCliCommand, isCommanderHelpDisplay} from "./internal/CommanderCliAdapter.js";
+
+const USAGE =
+    "Usage: pokie optimize <source> [--policy <file>] [--apply <review.json>] [--out <path>] [--format json] [--progress]";
 
 /** Conversion remains `build SOURCE --target TARGET`; this command returns only same-type math candidates. */
 export class OptimizeCommand implements CliCommandHandling {
@@ -50,10 +54,33 @@ export class OptimizeCommand implements CliCommandHandling {
                 await command.parseAsync(args, {from: "user"});
             } catch (error) {
                 if (isCommanderHelpDisplay(error)) return 0;
+                const code = (error as {code?: string} | null)?.code;
+                if (code?.startsWith("commander.")) {
+                    const flag = /'(--?[^'\s]+)/.exec(error instanceof Error ? error.message : "")?.[1];
+                    const message =
+                        code === "commander.missingArgument" || code === "commander.excessArguments"
+                            ? USAGE
+                            : code === "commander.optionMissingArgument" && flag !== undefined
+                              ? `${flag} requires a value. ${USAGE}`
+                              : code === "commander.unknownOption" && flag !== undefined
+                                ? `Unknown option "${flag}". ${USAGE}`
+                                : error instanceof Error ? error.message : String(error);
+                    throw new OptimizationInputError([{path: flag?.replace(/^--/, "") ?? "arguments", message}]);
+                }
                 throw error;
             }
             const options = command.opts<{policy?: string; out?: string; format: string; progress?: boolean; apply?: string}>();
             if (options.out !== undefined && options.out.trim().length === 0) throw new OptimizationInputError([{path: "out", message: "--out requires a non-empty output path."}]);
+            if (options.out !== undefined && options.out.startsWith("-")) {
+                throw new OptimizationInputError([
+                    {
+                        path: "out",
+                        message:
+                            `--out requires a path, not another option (${JSON.stringify(options.out)}). ` +
+                            'If the path really starts with "-", prefix it with "./".',
+                    },
+                ]);
+            }
             if (options.apply && options.out) throw new OptimizationInputError([{path: "apply", message: "Choose authored apply or separate output."}]);
             if (options.format !== "json") throw new OptimizationInputError([{path: "format", message: "Only json is supported."}]);
             let appliedPreview: {review?: typeof review; evidence?: {request?: unknown}} | undefined;
@@ -92,6 +119,7 @@ export class OptimizeCommand implements CliCommandHandling {
             else {
                 const approved = options.apply ? appliedPreview?.review as typeof review : undefined;
                 if (options.apply && (!approved || approved.sourcePath !== project.rootPath || approved.sourceRevision !== projectRevision(project) || approved.requestRevision !== jsonHash(request))) throw new Error("Reviewed source or policy changed; run a fresh preview.");
+                if (options.out !== undefined) this.assertOutputDestinationIsNew(project, options.out);
                 const optimizationRequest = request as OptimizationRequest;
                 const domainSize = optimizationRequest.policy.tunables.reduce(
                     (total, field) => total * BigInt(field.values.length),
@@ -178,8 +206,21 @@ export class OptimizeCommand implements CliCommandHandling {
                     try {
                         if (options.apply) {
                             if (approved?.candidateRevision !== candidate.revision || approved?.executableRevision !== candidate.executableRevision) throw new Error("Candidate or executable dependencies differ from reviewed preview; review again.");
-                            const output = await this.service["apply"](candidate, request, {signal: controller.signal});
-                            result = {...result, candidate: undefined, output: {path: output, type: candidate.type, revision: projectRevision({type: candidate.type, rootPath: output})}};
+                            const noOp = result.evidence?.definitionDiff?.status === "identical" ||
+                                (result.evidence?.diff !== undefined && result.evidence.diff.every((change) => change.before === change.after));
+                            if (noOp) {
+                                result = {
+                                    ...result,
+                                    candidate: undefined,
+                                    diagnostics: [...result.diagnostics, {
+                                        path: "apply",
+                                        message: "No mathematical change; the authored source was left unchanged.",
+                                    }],
+                                };
+                            } else {
+                                const output = await this.service["apply"](candidate, request, {signal: controller.signal});
+                                result = {...result, candidate: undefined, output: {path: output, type: candidate.type, revision: projectRevision({type: candidate.type, rootPath: output})}};
+                            }
                         } else if (options.out) {
                             const output = await this.service.publish(candidate, request, options.out, {
                                 signal: controller.signal,
@@ -246,6 +287,37 @@ export class OptimizeCommand implements CliCommandHandling {
         console.log(JSON.stringify({...result, ...(review ? {review} : {})}));
         return OPTIMIZATION_EXIT_CODES[result.status];
     }
+    private assertOutputDestinationIsNew(project: PokieProject, out: string): void {
+        const expectedExtension = project.type === "blueprint"
+            ? ".json"
+            : project.type === "parWorkbook"
+                ? ".xlsx"
+                : project.type === "wasm"
+                    ? ".wasm"
+                    : undefined;
+        if (expectedExtension !== undefined && path.extname(out).toLowerCase() !== expectedExtension) {
+            throw new OptimizationInputError([{
+                path: "out",
+                message: `--out for a ${project.type} candidate must be a file ending in "${expectedExtension}"; "${out}" does not.`,
+            }]);
+        }
+        try {
+            const stats = fs.lstatSync(out);
+            if (stats.isSymbolicLink()) {
+                throw new OptimizationInputError([{path: "out", message: `"${out}" is a symbolic link; choose a real new or empty destination.`}]);
+            }
+            if (stats.isFile()) {
+                throw new OptimizationInputError([{path: "out", message: `"${out}" already exists; choose a new or empty destination.`}]);
+            }
+            if (stats.isDirectory() && fs.readdirSync(out).length > 0) {
+                throw new OptimizationInputError([{path: "out", message: `"${out}" is a non-empty directory; choose a new or empty destination.`}]);
+            }
+        } catch (error) {
+            if (error instanceof OptimizationInputError) throw error;
+            if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+        }
+    }
+
     private command(): Command {
         return createCommanderCliCommand("optimize")
             .description(this.getDescription())

@@ -397,6 +397,19 @@ describe("SimCommand", () => {
         (console.log as jest.Mock).mockRestore();
     });
 
+    it("names an unavailable output parent instead of leaking the staging directory", async () => {
+        const writeFile = jest.fn(() => {
+            throw Object.assign(new Error("ENOENT: no such file or directory, mkdtemp '/proc/.pokie-report-XXXXXX'"), {code: "ENOENT"});
+        });
+        const command = new SimCommand(() => Promise.resolve(createFakeGame(manifest)), writeFile);
+        const logSpy = jest.spyOn(console, "log").mockImplementation(() => undefined);
+
+        await expect(command.run(["./sample-slot", "--rounds", "3", "--out", "/proc/report.json"]))
+            .rejects.toThrow('Could not create "/proc/report.json" because its parent folder is missing or cannot hold a temporary file.');
+        expect(logSpy).not.toHaveBeenCalled();
+        logSpy.mockRestore();
+    });
+
     it("writes a machine-readable JSON report when --out is given", async () => {
         const writeFile = jest.fn();
         const command = new SimCommand(() => Promise.resolve(createFakeGame(manifest)), writeFile);
@@ -417,6 +430,55 @@ describe("SimCommand", () => {
         expect(typeof report.spinsPerSecond).toBe("number");
 
         (console.log as jest.Mock).mockRestore();
+    });
+
+    it("rejects a folder --out before loading or simulating the game", async () => {
+        const directory = fs.mkdtempSync(path.join(os.tmpdir(), "pokie-sim-folder-out-"));
+        const loadGame = jest.fn(() => Promise.resolve(createFakeGame(manifest)));
+        const command = new SimCommand(loadGame);
+
+        try {
+            await expect(command.run(["./sample-slot", "--rounds", "5", "--out", directory])).rejects.toThrow(
+                `"${directory}" is a folder, not a file.`,
+            );
+            expect(loadGame).not.toHaveBeenCalled();
+        } finally {
+            fs.rmSync(directory, {recursive: true, force: true});
+        }
+    });
+
+    it("refuses to overwrite the source file it was asked to simulate", async () => {
+        const directory = fs.mkdtempSync(path.join(os.tmpdir(), "pokie-sim-self-out-"));
+        const input = path.join(directory, "game.blueprint.json");
+        fs.writeFileSync(input, "{}");
+        const loadGame = jest.fn(() => Promise.resolve(createFakeGame(manifest)));
+        const command = new SimCommand(loadGame);
+
+        try {
+            await expect(command.run([input, "--rounds", "5", "--out", input])).rejects.toThrow(
+                `Cannot write simulation report to "${input}" because it is also the input.`,
+            );
+            expect(loadGame).not.toHaveBeenCalled();
+        } finally {
+            fs.rmSync(directory, {recursive: true, force: true});
+        }
+    });
+
+    it("refuses to overwrite an existing non-report file such as package.json", async () => {
+        const directory = fs.mkdtempSync(path.join(os.tmpdir(), "pokie-sim-manifest-out-"));
+        const manifestPath = path.join(directory, "package.json");
+        fs.writeFileSync(manifestPath, "{}");
+        const loadGame = jest.fn(() => Promise.resolve(createFakeGame(manifest)));
+        const command = new SimCommand(loadGame);
+
+        try {
+            await expect(command.run([directory, "--rounds", "5", "--out", manifestPath])).rejects.toThrow(
+                /destination already exists and is not a simulation report/,
+            );
+            expect(loadGame).not.toHaveBeenCalled();
+        } finally {
+            fs.rmSync(directory, {recursive: true, force: true});
+        }
     });
 
     it("--quiet writes the report without printing it and requires --out", async () => {
@@ -1350,7 +1412,9 @@ describe("SimCommand outcome-source routing", () => {
         const loadGame = jest.fn();
         const command = new SimCommand(loadGame, undefined, undefined, undefined, undefined, undefined, resolveProject);
 
-        await expect(command.run(["/libraries/base", "--rounds", "10", "--mode", "all"])).rejects.toThrow(/--mode <modeName> is required/);
+        await expect(command.run(["/libraries/base", "--rounds", "10", "--mode", "all"])).rejects.toThrow(
+            /--mode "all" is not supported for a native outcome-library project/,
+        );
         expect(loadGame).not.toHaveBeenCalled();
     });
 

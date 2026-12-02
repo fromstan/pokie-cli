@@ -27,22 +27,29 @@ import {
     SimulationReportBuilder,
     SimulationReportBuilding,
     SimulationReportSet,
+    isSimulationReportSet,
     SIM_OPERATION,
     SeededPokieWasmHost,
     loadPokieWasmFileRuntime,
     WeightedOutcomeRandomSource,
     describeRuntimePackageLoadError,
     passthroughRuntimePackageResolver,
+    RuntimePackageResolution,
     RuntimePackageResolving,
     UnsupportedProjectOperationError,
 } from "@fromstan/pokie-core";
 import {CliCommandHandling} from "../CliCommandHandling.js";
 
 import {createCommanderCliCommand, isCommanderHelpDisplay, translateCommanderError} from "./internal/CommanderCliAdapter.js";
+import {describeOutputDestinationError} from "../internal/describeOutputDestinationError.js";
 import {parseNonEmptyPathOption} from "./internal/parseNonEmptyPathOption.js";
 import {writeOutputFileAtomically} from "./internal/writeOutputFile.js";
 
 import {assertDeclaredOutcomeLibraryMode} from "./internal/assertDeclaredOutcomeLibraryMode.js";
+import {assertDestinationIsAFile} from "./internal/assertDestinationIsAFile.js";
+import {canonicalPlannedPath} from "./internal/canonicalPlannedPath.js";
+import {isMissingPathError} from "./internal/isMissingPathError.js";
+import {isSimulationReport} from "./internal/isSimulationReport.js";
 
 type SimFormat = "summary" | "json";
 
@@ -330,6 +337,7 @@ export class SimCommand implements CliCommandHandling {
                 if (rawOptions.quiet && rawOptions.out === undefined) {
                     throw new Error(`--quiet requires --out <file> so the report is still available. ${USAGE}`);
                 }
+                this.assertReportOutputAvailable(packageRoot, rawOptions.out);
                 this.quiet = rawOptions.quiet ?? false;
 
                 await this.execute({
@@ -382,7 +390,19 @@ export class SimCommand implements CliCommandHandling {
         // thread can't receive this.loadGame as a closure (see ParallelSimulationRunner's own worker
         // entry), but it can receive a plain, already-materialized real package path.
         const reproducibilityPath = project?.rootPath ?? options.packageRoot;
-        const resolution = await this.resolveRuntimePackageRoot(options.packageRoot);
+        let resolution: RuntimePackageResolution;
+        try {
+            resolution = await this.resolveRuntimePackageRoot(options.packageRoot);
+        } catch (error) {
+            // A malformed Blueprint/package *file* is ordinary caller input. Surface the same actionable
+            // "validate it" diagnostic serve/dev already use instead of a raw ENOENT/ENOTDIR from
+            // trying to read "<file>/package.json" as a package directory. Directory materialization
+            // failures keep their own more specific diagnostics.
+            if ((fs.existsSync(options.packageRoot) && fs.statSync(options.packageRoot).isFile()) || isMissingPathError(error)) {
+                throw describeRuntimePackageLoadError(options.packageRoot, error);
+            }
+            throw error;
+        }
         try {
             await this.executeAgainstRuntimePackage({...options, packageRoot: resolution.runtimePath, reproducibilityPath});
         } finally {
@@ -436,8 +456,14 @@ export class SimCommand implements CliCommandHandling {
 
     private async runOutcomeSourceSim(project: PokieProject, options: SimOptions): Promise<void> {
         if (options.convergence) throw new Error("Native outcome-library simulation does not support adaptive convergence; omit the adaptive flags to use its fixed sampling budget.");
-        if (!options.mode || options.mode === ALL_MODES) {
+        if (!options.mode) {
             throw new Error(`--mode <modeName> is required to simulate a native outcome-library project. ${USAGE}`);
+        }
+        if (options.mode === ALL_MODES) {
+            throw new Error(
+                `--mode "${ALL_MODES}" is not supported for a native outcome-library project. Choose one of its declared ` +
+                    `modes instead (for example "base"). ${USAGE}`,
+            );
         }
         if (options.seed !== undefined && options.seed.trim().length === 0) {
             throw new Error("--seed must be a non-empty string for an exactly replayable outcome-library simulation. Omit --seed for a best-effort secure simulation.");
@@ -477,7 +503,21 @@ export class SimCommand implements CliCommandHandling {
         // other PokieGame capability -- for mode discovery (--mode all) and each mode's targetRtp.
         // ParallelSimulationRunner loads the package again itself (in-process or per worker thread) to
         // actually run rounds; that's unrelated and unaffected by this extra, cheap metadata-only load.
-        const game = await this.loadGame(options.packageRoot);
+        let game: PokieGame;
+        try {
+            game = await this.loadGame(options.packageRoot);
+        } catch (error) {
+            // A malformed Blueprint/package file is ordinary caller input. A directory package keeps
+            // the loader's own more specific diagnostic instead of the generic validate-it message.
+            const source = options.reproducibilityPath;
+            if (
+                (source !== undefined && fs.existsSync(source) && fs.statSync(source).isFile()) ||
+                isMissingPathError(error)
+            ) {
+                throw describeRuntimePackageLoadError(source ?? options.packageRoot, error);
+            }
+            throw error;
+        }
         let declaredModes;
         try {
             declaredModes = game.getBetModes?.();
@@ -590,10 +630,53 @@ export class SimCommand implements CliCommandHandling {
         }
     }
 
+    // A simulation report is a derived artifact, so re-running into the same report path is convenient.
+    // It must never, however, replace the game design/manifest it was computed from, or any other
+    // unrelated file a caller happened to name. Refuse a folder, the source file itself, and an
+    // existing destination that does not parse as a prior (single- or multi-mode) simulation report.
+    private assertReportOutputAvailable(sourceRoot: string, out: string | undefined): void {
+        if (out === undefined) return;
+        assertDestinationIsAFile(out);
+
+        const outputPath = canonicalPlannedPath(out);
+        if (fs.existsSync(sourceRoot) && fs.statSync(sourceRoot).isFile() && canonicalPlannedPath(sourceRoot) === outputPath) {
+            throw new Error(
+                `Cannot write simulation report to "${out}" because it is also the input. Choose a different --out path.`,
+            );
+        }
+
+        if (!fs.existsSync(out)) return;
+
+        let previous: unknown;
+        try {
+            previous = JSON.parse(fs.readFileSync(out, "utf-8"));
+        } catch {
+            throw new Error(
+                `Cannot write simulation report to "${out}" because that destination already exists and is not a simulation report. ` +
+                    "Choose a new unused --out path, or remove it first.",
+            );
+        }
+
+        let isPriorReport = false;
+        try {
+            isPriorReport = isSimulationReportSet(previous) || isSimulationReport(previous);
+        } catch {
+            isPriorReport = false;
+        }
+        if (!isPriorReport) {
+            throw new Error(
+                `Cannot write simulation report to "${out}" because that destination already exists and is not a simulation report. ` +
+                    "Choose a new unused --out path, or remove it first.",
+            );
+        }
+    }
+
     private writeReport(file: string, contents: string): void {
         try {
             this.writeFile(file, contents);
         } catch (error) {
+            const described = describeOutputDestinationError(file, error);
+            if (described !== undefined) throw new Error(described);
             throw new Error(
                 `Could not write simulation report to "${file}": ${error instanceof Error ? error.message : String(error)}. ` +
                 "Choose an existing writable directory and try --out <file> again.",

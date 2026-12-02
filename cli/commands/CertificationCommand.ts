@@ -114,7 +114,11 @@ export class CertificationCommand implements CliCommandHandling {
             verbMessages = {
                 missingArgument: VERIFY_USAGE,
                 unknownOption: (flag) => `Unknown option "${flag}". ${VERIFY_USAGE}`,
-                optionMissingArgument: (flag) => (flag === "--source" ? `--source requires a directory path. ${VERIFY_USAGE}` : `Unknown option "${flag}". ${VERIFY_USAGE}`),
+                optionMissingArgument: (flag) => {
+                    if (flag === "--source") return `--source requires a directory path. ${VERIFY_USAGE}`;
+                    if (flag === "--template" || flag === "--trusted-sources") return `${flag} requires a file path. ${VERIFY_USAGE}`;
+                    return `Unknown option "${flag}". ${VERIFY_USAGE}`;
+                },
             };
         }
 

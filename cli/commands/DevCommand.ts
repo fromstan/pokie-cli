@@ -25,6 +25,10 @@ import {CliCommandHandling} from "../CliCommandHandling.js";
 import {openBrowser} from "../openBrowser.js";
 import {waitForHealth} from "../waitForHealth.js";
 import {createCommanderCliCommand, isCommanderHelpDisplay, translateCommanderError} from "./internal/CommanderCliAdapter.js";
+import {formatHttpHost, formatHttpUrl} from "./internal/formatHttpUrl.js";
+import {parseNonEmptyHostOption} from "./internal/parseNonEmptyHostOption.js";
+import {MAX_PORT_NUMBER, parsePortNumber} from "./internal/parsePortNumber.js";
+import {warnIfNonLoopback} from "./internal/warnIfNonLoopback.js";
 
 type DevOptions = {
     packageRoot: string;
@@ -166,7 +170,7 @@ export class DevCommand implements CliCommandHandling {
             const clientServer = this.createClientServer(this.clientRoot, {
                 host: options.clientHost,
                 port: options.clientPort,
-                apiAddress,
+                apiAddress: {...apiAddress, host: formatHttpHost(apiAddress.host)},
             });
             let clientAddress;
             try {
@@ -176,14 +180,17 @@ export class DevCommand implements CliCommandHandling {
             }
             startedServers.push(clientServer);
 
-            await this.waitForHealthImpl(`http://${apiAddress.host}:${apiAddress.port}/health`);
+            await this.waitForHealthImpl(`${formatHttpUrl(apiAddress.host, apiAddress.port)}/health`);
 
-            console.log(`POKIE dev server listening on http://${apiAddress.host}:${apiAddress.port}`);
-            console.log(`POKIE client UI listening on http://${clientAddress.host}:${clientAddress.port}`);
+            const apiUrl = formatHttpUrl(apiAddress.host, apiAddress.port);
+            const clientUrl = formatHttpUrl(clientAddress.host, clientAddress.port);
+            console.log(`POKIE dev server listening on ${apiUrl}`);
+            console.log(`POKIE client UI listening on ${clientUrl}`);
             console.log("This is a local/dev reference setup for a single game package — not a casino backend or RGS.");
+            warnIfNonLoopback(options.host, "POKIE dev API");
 
             if (!options.noOpen) {
-                this.openBrowserImpl(`http://${clientAddress.host}:${clientAddress.port}`);
+                this.openBrowserImpl(clientUrl);
             }
 
             // Once both listeners are live, their process-shutdown handler owns the package
@@ -217,9 +224,9 @@ export class DevCommand implements CliCommandHandling {
             .argument("<packageRoot>", "an existing POKIE game package")
             .argument("[excess...]", "rejected if present -- this command takes no further positionals")
             .option("--port <number>", "port for the API server (default: 3000; pass 0 for an available port)", (value: string) => this.parsePortValue(value, "--port"))
-            .option("--host <string>", "host for the API server (default: loopback only)")
+            .option("--host <string>", "host for the API server (default: loopback only)", parseNonEmptyHostOption("--host", USAGE))
             .option("--client-port <number>", "port for the client UI server (default: 3100; pass 0 for an available port)", (value: string) => this.parsePortValue(value, "--client-port"))
-            .option("--client-host <string>", "host for the client UI server (default: loopback only)")
+            .option("--client-host <string>", "host for the client UI server (default: loopback only)", parseNonEmptyHostOption("--client-host", USAGE))
             .option("--no-open", "do not open a browser pointed at the client UI")
             .action(
                 (
@@ -227,6 +234,9 @@ export class DevCommand implements CliCommandHandling {
                     excess: string[],
                     options: {port?: number; host?: string; clientPort?: number; clientHost?: string; open?: boolean},
                 ) => {
+                    if (!packageRoot) {
+                        throw new Error(USAGE);
+                    }
                     if (excess.length > 0) {
                         throw new Error(`Unknown option "${excess[0]}". ${USAGE}`);
                     }
@@ -310,7 +320,7 @@ export class DevCommand implements CliCommandHandling {
                 unknownOption: (flag) => `Unknown option "${flag}". ${USAGE}`,
                 optionMissingArgument: (flag) => {
                     if (flag === "--port" || flag === "--client-port") {
-                        return `${flag} must be a non-negative integer. ${USAGE}`;
+                        return `${flag} must be an integer between 0 and ${MAX_PORT_NUMBER}. ${USAGE}`;
                     }
                     if (flag === "--host" || flag === "--client-host") {
                         return `${flag} requires a value. ${USAGE}`;
@@ -323,10 +333,6 @@ export class DevCommand implements CliCommandHandling {
     }
 
     private parsePortValue(value: string, flag: string): number {
-        const parsed = Number(value);
-        if (!Number.isInteger(parsed) || parsed < 0) {
-            throw new Error(`${flag} must be a non-negative integer. ${USAGE}`);
-        }
-        return parsed;
+        return parsePortNumber(value, flag, USAGE);
     }
 }

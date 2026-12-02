@@ -3,6 +3,7 @@ import {
     describeUnsupportedProjectOperation,
     diffOutcomeSourceProjects,
     OUTCOME_SOURCE_ANALYZE_OPERATION,
+    describeProjectPresentation,
     OutcomeSourceDiffResult,
     OutcomeSourceProjectAnalyzer,
     OutcomeSourceProjectAnalyzing,
@@ -226,6 +227,13 @@ export class OutcomeSourceCommand implements CliCommandHandling {
         const project = await this.resolveProject.resolve(targetPath);
         if (project === undefined) {
             throw new Error(`"${targetPath}" does not resolve to a recognized POKIE project.`);
+        }
+        if (project.type !== "outcomeLibrary" && project.type !== "stakeAdapter") {
+            const kind = describeProjectPresentation(project).kind;
+            throw new Error(
+                `"${targetPath}" is a ${kind}, not an outcome source. "pokie sample" only draws from a native ` +
+                    'Outcome Library or Stake outcome source. Build an Outcome Library first with "pokie build <project> --target outcomeLibrary".',
+            );
         }
         let mode: string;
         if (project.type === "outcomeLibrary" && fs.existsSync(project.rootPath)) {

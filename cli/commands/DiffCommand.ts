@@ -17,18 +17,19 @@ import {
     SimulationReportSet,
     SimulationReportSetDiff,
     SimulationReportSetDiffer,
-    describeDestinationFilesystemProblem,
     UnsupportedProjectOperationError,
 } from "@fromstan/pokie-core";
 import fs from "fs";
 import path from "path";
 import {CliCommandHandling} from "../CliCommandHandling.js";
+import {describeOutputDestinationError} from "../internal/describeOutputDestinationError.js";
 
 import {canonicalPlannedPath} from "./internal/canonicalPlannedPath.js";
 import {createCommanderCliCommand, isCommanderHelpDisplay, translateCommanderError} from "./internal/CommanderCliAdapter.js";
 import {parseNonEmptyPathOption} from "./internal/parseNonEmptyPathOption.js";
 
 import {isSimulationReport} from "./internal/isSimulationReport.js";
+import {assertSupportedSimulationReport} from "./internal/assertSupportedSimulationReport.js";
 import {recognizeStandaloneStakeOutcomeDirectory} from "./internal/recognizeStandaloneStakeOutcomeDirectory.js";
 import {renderOutcomeSourceProjectDiff} from "./internal/renderOutcomeSourceProjectDiff.js";
 
@@ -112,7 +113,7 @@ function writeNewDiffFileAtomically(file: string, contents: string): void {
             );
         }
         throw new Error(
-            describeDestinationFilesystemProblem(file, error) ??
+            describeOutputDestinationError(file, error) ??
                 `Could not write diff to "${file}": ${error instanceof Error ? error.message : String(error)}. ` +
                     "Choose an existing writable directory and try --out <file> again.",
         );
@@ -146,6 +147,16 @@ export class DiffCommand implements CliCommandHandling {
         this.setDiffer = setDiffer;
         this.resolveProject = resolveProject;
         this.diffOutcomeSources = diffOutcomeSources;
+    }
+
+    private writeDiffOutput(file: string, contents: string): void {
+        try {
+            this.writeFile(file, contents);
+        } catch (error) {
+            const described = describeOutputDestinationError(file, error);
+            if (described !== undefined) throw new Error(described);
+            throw error;
+        }
     }
 
     public getName(): string {
@@ -192,7 +203,7 @@ export class DiffCommand implements CliCommandHandling {
                 : this.buildDiffJsonAndPrint(left as SimulationReport, right as SimulationReport, options);
 
             if (options.out) {
-                this.writeFile(options.out, json);
+                this.writeDiffOutput(options.out, json);
                 if (options.format !== "json") {
                     this.log(`\nDiff written to "${options.out}".`);
                 }
@@ -330,7 +341,7 @@ export class DiffCommand implements CliCommandHandling {
 
         const json = JSON.stringify(result.diff, null, 4);
         if (options.out) {
-            this.writeFile(options.out, json);
+            this.writeDiffOutput(options.out, json);
         }
         if (options.format === "json") {
             this.log(json);
@@ -361,7 +372,7 @@ export class DiffCommand implements CliCommandHandling {
             process.off("SIGINT", onCancel);
         }
         const json = JSON.stringify(diff, null, 4);
-        if (options.out) this.writeFile(options.out, json);
+        if (options.out) this.writeDiffOutput(options.out, json);
         const summary = summarizeMathDefinitionDiff(diff);
         if (options.format === "json") this.log(json);
         else {
@@ -425,6 +436,9 @@ export class DiffCommand implements CliCommandHandling {
                     if (flag === "--format") {
                         return `--format only supports "json". ${USAGE}`;
                     }
+                    if (flag === "--comparison") {
+                        return `--comparison expects auto, definition or statistics. ${USAGE}`;
+                    }
                     if (flag === "--out") {
                         return `--out requires a file path. ${USAGE}`;
                     }
@@ -487,7 +501,7 @@ export class DiffCommand implements CliCommandHandling {
             if ((error as NodeJS.ErrnoException).code === "ENOENT") {
                 return;
             }
-            const problem = describeDestinationFilesystemProblem(options.out, error);
+            const problem = describeOutputDestinationError(options.out, error);
             throw new Error(problem ?? `Cannot prepare diff output at "${options.out}": ${error instanceof Error ? error.message : String(error)}`);
         }
         throw new Error(
@@ -523,6 +537,7 @@ export class DiffCommand implements CliCommandHandling {
         } catch (error) {
             throw new Error(`"${reportPath}" is not valid JSON: ${error instanceof Error ? error.message : String(error)}`);
         }
+        assertSupportedSimulationReport(parsed, reportPath);
 
         if (isSimulationReportSet(parsed) && Object.values(parsed.modes).every(isSimulationReport)) {
             return parsed;

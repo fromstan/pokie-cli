@@ -1,5 +1,6 @@
 import {Command} from "commander";
 import fs from "fs";
+import path from "path";
 import {
     describeUnsupportedProjectOperation,
     EDIT_OPERATION,
@@ -19,8 +20,12 @@ import {GameBlueprintWizarding} from "../wizard/GameBlueprintWizarding.js";
 import {PromptAdapting} from "../wizard/PromptAdapting.js";
 import {ReadlinePromptAdapter} from "../wizard/ReadlinePromptAdapter.js";
 import {assertBlueprintJsonDestination} from "./internal/assertBlueprintImportDestination.js";
+import {assertNotSymlinkTarget} from "./internal/assertNotSymlinkTarget.js";
+import {canonicalPlannedPath} from "./internal/canonicalPlannedPath.js";
+import {pathEntryExists} from "./internal/pathEntryExists.js";
 import {createCommanderCliCommand, isCommanderHelpDisplay, translateCommanderError} from "./internal/CommanderCliAdapter.js";
 import {parseNonEmptyPathOption} from "./internal/parseNonEmptyPathOption.js";
+import {isValidNpmPackageName, isValidSemver} from "./internal/packageMetadataValidation.js";
 import {standardInputLooksScripted} from "./internal/standardInputLooksScripted.js";
 
 const USAGE = "Usage: pokie edit <blueprint> [--out <file>]";
@@ -157,6 +162,34 @@ export class EditCommand implements CliCommandHandling {
 
     private async executeEdit(blueprintPath: string, out: string | undefined): Promise<number> {
         await this.checkEditTarget(blueprintPath);
+        if (out !== undefined) {
+            // Validate the explicit destination before the interactive wizard, not after all questions
+            // and the math preview: a typo like "--out edited.txt" should fail immediately.
+            assertBlueprintJsonDestination(out, "an edited Blueprint");
+            const outputDirectory = path.dirname(out);
+            let outputDirectoryIsDirectory = false;
+            try {
+                outputDirectoryIsDirectory = fs.statSync(outputDirectory).isDirectory();
+            } catch {
+                // Reported below with the same remedy as the post-wizard check.
+            }
+            if (!outputDirectoryIsDirectory) {
+                throw new Error(
+                    `Cannot write the edited Blueprint to "${out}" because its folder "${outputDirectory}" ` +
+                        "does not exist or is not a folder. Create it or choose a different --out path.",
+                );
+            }
+            if (canonicalPlannedPath(out) !== canonicalPlannedPath(blueprintPath) && pathEntryExists(out)) {
+                throw new Error(
+                    `Cannot write the edited Blueprint to "${out}" because that destination already exists. ` +
+                        "Choose a new unused --out path, or remove it first.",
+                );
+            }
+        }
+        assertNotSymlinkTarget(
+            out ?? blueprintPath,
+            "Edit its target directly, or choose a different --out path.",
+        );
         const original = this.loadBlueprint(blueprintPath);
 
         if (!this.isInteractiveTerminal()) {
@@ -187,6 +220,16 @@ export class EditCommand implements CliCommandHandling {
             for (const issue of issues.filter((issue) => issue.severity !== "error")) {
                 console.log(`  warning  ${issue.code}: ${issue.message}`);
             }
+            const packageProblems = [
+                ...(isValidNpmPackageName(blueprint.info.id) ? [] : [`"info.id" ${JSON.stringify(blueprint.info.id)} is not a valid npm package name`]),
+                ...(isValidSemver(blueprint.info.version) ? [] : [`"info.version" ${JSON.stringify(blueprint.info.version)} is not valid semver`]),
+            ];
+            if (packageProblems.length > 0) {
+                console.log(
+                    `  warning  package-metadata: ${packageProblems.join("; ")}. ` +
+                        '"pokie build <blueprint> --target tsPackage" will reject this Blueprint until those fields are npm/semver-safe.',
+                );
+            }
             if (errors.length > 0) {
                 console.error(`Blueprint has ${errors.length} error(s):`);
                 for (const issue of errors) {
@@ -204,6 +247,21 @@ export class EditCommand implements CliCommandHandling {
             }
 
             assertBlueprintJsonDestination(savePath, "an edited Blueprint");
+            assertNotSymlinkTarget(savePath, "Edit its target directly, or choose a different --out path.");
+            const outputDirectory = path.dirname(savePath);
+            let outputDirectoryIsDirectory = false;
+            try {
+                outputDirectoryIsDirectory = fs.statSync(outputDirectory).isDirectory();
+            } catch {
+                // Missing (or unreadable) output parent: report it below instead of leaking the raw
+                // ENOENT/ENOTDIR the atomic writer would produce after the confirmation prompt.
+            }
+            if (!outputDirectoryIsDirectory) {
+                throw new Error(
+                    `Cannot write the edited Blueprint to "${savePath}" because its folder "${outputDirectory}" ` +
+                        "does not exist or is not a folder. Create it or choose a different --out path.",
+                );
+            }
             const originalText = this.readOriginalText(blueprintPath);
             // A no-op save preserves the original bytes exactly (including indentation/key order). A real
             // edit keeps the source file's own indentation when it can be detected, so a one-field change

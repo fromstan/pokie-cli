@@ -9,16 +9,24 @@ Install it in the project where you use it:
 npm install @fromstan/pokie-cli
 ```
 
-`npx pokie` starts the local Studio server and opens **global Studio Home** in your browser, even when launched
-inside a game project. Choose a project explicitly to open its dashboard instead. For command-line help without
-starting a server, use `npx pokie --help`.
+For a one-off run without installing, use the scoped package:
+`npx @fromstan/pokie-cli --help`. A bare `npx pokie` in an empty directory can resolve the
+unrelated legacy unscoped `pokie` package instead.
+
+The CLI package is terminal-first and does not pull the Studio UI. To open Studio, install
+`@fromstan/pokie-studio` or the all-in-one `@fromstan/pokie` package. With the UI installed,
+`npx pokie` starts the local Studio server and opens **global Studio Home** in your browser, even
+when launched inside a game project. Choose a project explicitly to open its dashboard instead. For
+command-line help without starting a server, use `npx pokie --help`.
 
 ```
+npx pokie --help # CLI help; no server
+npx pokie --version # Installed version; no server
+
+# Requires @fromstan/pokie-studio or @fromstan/pokie:
 npx pokie # Studio Home
 npx pokie . # Studio for the current project
 npx pokie ./my-game # Studio for a specified project
-npx pokie --help # CLI help; no server
-npx pokie --version # Installed version; no server
 ```
 
 Use `npx pokie init <directory>` when you want a prepared game package immediately. Use `npx pokie create <name>`
@@ -159,10 +167,10 @@ Preview:
  Math:        sampled RTP estimate 56.04% (95% CI 52.27%–59.81%) over 5,000 completed paid round(s) (5,000 accepted spins incl. free)
               hit 22.30% · volatility 1.3585 · not exact
               run "pokie sim ./sample-slot.blueprint.json --plays 10000" for a reproducible report
- Destination:./sample-slot.blueprint.json
+ Destination: ./sample-slot.blueprint.json
 
 Save this blueprint? [Y/n]: y
- created./sample-slot.blueprint.json
+  created  ./sample-slot.blueprint.json
 
 Game design (Blueprint) "Sample Slot" (id: "sample-slot") created at "./sample-slot.blueprint.json".
 
@@ -278,8 +286,9 @@ Options:
  `--out <file>` still picks the destination.
 - `--out <file>` — the wizard's own destination question defaults to this instead of
  `./<info.id>.blueprint.json` (still editable, like every other question); with `--blank`/`--random`, writes
- here directly, without asking. It fails if the destination file already exists — pick a different `--out` path,
- or remove/edit the existing file first.
+ here directly, without asking. An existing explicit `--out` is refused before the wizard starts — pick a different
+ path, or remove/edit the existing file first. If the wizard produces an `info.id`/`info.version` that is not
+ npm-safe, the preview warns that `build --target tsPackage` will reject it; other build targets remain valid.
 
 ### `pokie create [name] --random`
 
@@ -296,7 +305,7 @@ untouched.
 
 ```
 pokie create --random # name and file path picked for you
-pokie create my-random-game --random # named./my-random-game.blueprint.json instead
+pokie create my-random-game --random # named ./my-random-game.blueprint.json instead
 pokie create --random --seed 42 # reproduce a specific earlier random blueprint
 pokie create --random --seed 42 --preset variant # same seed, richer strategy -- a different game
 pokie create --random --out my-game.blueprint.json # write to a specific path instead
@@ -306,7 +315,7 @@ pokie create --random --out my-game.blueprint.json # write to a specific path in
 Generated random game "Blazing Riches" (id: "blazing-riches") from seed 1845220913.
 Reproduce this exact game with: pokie create --random --seed 1845220913 --preset default
 Origin: generator 1.2.0, strategy "default-line-pay".
- created./blazing-riches.blueprint.json
+  created  ./blazing-riches.blueprint.json
 
 Game design (Blueprint) "Blazing Riches" (id: "blazing-riches") created at "./blazing-riches.blueprint.json".
 
@@ -464,8 +473,10 @@ preserved mechanic invalid, the canonical validator reports the conflict instead
 that mechanic.
 
 `--out <file>` is a **Save As**: the result is always written there instead of overwriting `<blueprint>`, leaving the
-original file untouched. The destination question still shows `--out`'s value as its own default and still asks, but
-unlike every other question here it isn't actually editable — whatever it's answered, the file is written to `--out`.
+original file untouched. An explicit `--out` that already exists is refused (and is validated before the wizard
+runs), so a Save As never replaces an unrelated file. The destination question still shows `--out`'s value as its
+own default and still asks, but unlike every other question here it isn't actually editable — whatever it's
+answered, the file is written to `--out`.
 
 A blueprint whose reel weighting is a "generated" `reelStripGeneration` (see [`pokie reel
 generate`](#pokie-reel-generate-blueprintjson) and `docs/reel-strip-generation.md`) has that field carried through
@@ -508,8 +519,8 @@ fails safely when the outcome space is too large or the game does not support ex
 sampled form only when its deterministic approximation is the workflow you intend:
 
 ```
-pokie generate./sample-slot --out outcomes.json
-pokie generate./sample-slot --sample 10000 --seed audit-seed --format json --out outcomes.json
+pokie generate ./sample-slot --out outcomes.json
+pokie generate ./sample-slot --sample 10000 --seed audit-seed --format json --out outcomes.json
 ```
 
 `--exact` is the default and is mutually exclusive with `--sample <n> --seed <string>`. `--estimate` (or
@@ -915,7 +926,9 @@ still hash differently.
 ### Validation
 
 Every field above is checked before anything is generated: `info.id`/`name`/`version` must be non-empty
-strings; `reels`/`rows` must be positive integers; `symbols` must be a non-empty array of unique non-empty
+strings. A `tsPackage` build additionally requires `info.id` to be a valid npm package name (lowercase letters,
+digits, `.`, `_`, `-`, optionally `@scope/name`) and `info.version` to be valid semver, because both become
+`package.json` fields; other targets do not impose that npm-specific restriction. `reels`/`rows` must be positive integers; `symbols` must be a non-empty array of unique non-empty
 strings; `wilds`/`scatters` must be arrays of unique symbol ids with no overlap between the two; `wilds`/`scatters`/
 `paytable` keys/`reelStrips` symbols/`reelStripGeneration` symbols/`symbolWeights` keys must all reference symbols
 actually listed in `symbols`; `paytable` match-counts must be integers in `2..reels` for line/ways symbols,
@@ -1054,16 +1067,16 @@ pass `runtimePackageRoot` in the generation options. No TypeScript compile step 
 pokie build sample-slot.blueprint.json --target tsPackage --out sample-slot
 # Optional for local dependencies: cd sample-slot && npm install && cd..
 
-pokie inspect./sample-slot
+pokie inspect ./sample-slot
 
-pokie validate./sample-slot
+pokie validate ./sample-slot
 
-pokie sim./sample-slot --rounds 100000 --seed demo --out sim.json
+pokie sim ./sample-slot --rounds 100000 --seed demo --out sim.json
 pokie report sim.json
 
-pokie replay./sample-slot --seed demo --round 42
+pokie replay ./sample-slot --seed demo --round 42
 
-pokie dev./sample-slot
+pokie dev ./sample-slot
 ```
 
 `pokie build`'s own success output prints exactly this sequence (with real paths substituted in) as its "Next:"
@@ -1322,7 +1335,8 @@ has a `reelStrips` entry at that index, how many positions differ from it) and w
  optional way to persist the literal snapshot beside the authored Blueprint; PAR export and
  `pokie build --target parWorkbook` create their workbook snapshot automatically without changing the source.
 - `--out <file>` — write the resulting blueprint to a different path instead of overwriting `<blueprint.json>` in
- place (only meaningful together with `--apply`/`--write-reels`).
+ place (only meaningful together with `--apply`/`--write-reels`). An existing explicit `--out` file is refused;
+ remove it or choose a new path. Omitting `--out` keeps the documented in-place apply.
 - `--format json` — print the full per-reel result (`success`, `attemptsUsed`, `diagnostics`, `strip`) as JSON
  instead of the human-readable summary.
 
@@ -1673,7 +1687,7 @@ Options:
 - `--out <file>` — where to write the commitment JSON. Optional; the commitment is always printed to stdout
  either way. If `<file>` already exists, the command fails with a usage error unless `--overwrite` is also given
  (the same explicit-override convention `--overwrite` uses on `commit`/`reveal` below).
-- `--overwrite` — allow `--out` to replace an existing file.
+- `--overwrite` — allow `--out` to replace an existing output file. It never replaces the server seed input.
 
 Exit code is non-zero (and nothing is written) if `serverSeed.txt` is empty/unreadable or a custom `issuedAt`
 would be invalid.
@@ -1701,7 +1715,7 @@ Options:
 - `--mode <modeName>` — **required.** Which mode's own index to pin `libraryId`/`libraryHash` from.
 - `--out <file>` — where to write the commitment JSON. Optional; always printed to stdout either way. Same
  `--overwrite` convention as `seed-commit` above.
-- `--overwrite` — allow `--out` to replace an existing file.
+- `--overwrite` — allow `--out` to replace an existing output file. It never replaces the commitment input or an existing file inside `--source`.
 
 Exit code is non-zero (and nothing is written) if `<serverSeedCommitment.json>` doesn't parse or doesn't itself
 validate, `--mode <modeName>` isn't present in `--source <folder>`, or any of `--client-seed`/`--nonce` is
@@ -1727,7 +1741,7 @@ Options:
 - `--source <folder>` — **required.** The live Outcome Library Folder the round is drawn from.
 - `--out <file>` — where to write the proof JSON. Optional; always printed to stdout either way. Same
  `--overwrite` convention as `seed-commit`/`commit` above.
-- `--overwrite` — allow `--out` to replace an existing file.
+- `--overwrite` — allow `--out` to replace an existing output file. It never replaces the commitment/server-seed inputs or an existing file inside `--source`.
 
 Exit code is non-zero (and nothing is written) if `<commitment.json>` doesn't parse or doesn't itself validate,
 the revealed `serverSeed` doesn't hash to the commitment's own `serverSeedHash`, or the live mode index no longer
@@ -1790,14 +1804,15 @@ pokie init
  created tsconfig.json
  created README.md
  created src/index.ts
+ created .gitignore
 
 Game package "sample-slot" (id: "sample-slot") prepared and verified in "/path/to/sample-slot".
 Load it anywhere with: loadPokieGame("/path/to/sample-slot") from "@fromstan/pokie-core".
 
 Next:
- npx --no-install pokie validate /path/to/sample-slot
- npx --no-install pokie sim /path/to/sample-slot --rounds 10000 --seed demo --out sim.json
- npx --no-install pokie dev /path/to/sample-slot
+ pokie validate /path/to/sample-slot
+ pokie sim /path/to/sample-slot --rounds 10000 --seed demo --out sim.json
+ pokie dev /path/to/sample-slot
  npm start
 ```
 
@@ -1817,12 +1832,17 @@ coming from the target directory itself:
  never overwritten, only reported as `skipped`, so re-running `pokie init` in a directory you've already started
  hand-editing never clobbers your changes. A `package.json` with `"type": "module"` gets a `NodeNext` tsconfig and
  an `export default game` entry module instead of the CommonJS shape; an existing CommonJS tsconfig in that
- project is refused before anything is written, with the exact `module`/`moduleResolution` fix to make.
-3. **Install dependencies** (`npm install`, writing `package-lock.json`) — skip with `--no-install`.
+ project is refused before anything is written, with the exact `module`/`moduleResolution` fix to make. A missing
+ `.gitignore` is created with `node_modules/` and `dist/`; an existing one is left untouched.
+3. **Install dependencies** (`npm install`, writing `package-lock.json`) — skip with `--no-install`. If the
+ existing `package.json` declares a non-npm `packageManager`, the command warns that preparation still uses npm
+ and writes an npm lockfile.
 4. **Build** (`npm run build`, i.e. `tsc`, producing `dist/index.js`) and **verify** the result actually loads (the
  same check [`pokie validate`](#pokie-validate-project) runs) — skipped, along with step 3, by `--no-prepare`.
- A validation error or a failed build/load exits non-zero with the printed issues instead of silently leaving a
- broken package on disk.
+ A failed build exits non-zero with the printed issues and leaves the scaffold for a retry. If the build succeeds
+ but verification fails while merging into an existing project, POKIE restores the pre-init `package.json` and
+ removes the files it created (dependency caches such as `node_modules` may remain); a fresh directory keeps its
+ scaffold so it can be fixed and retried.
 
 `--no-install` keeps an existing local dependency tree; it cannot create one. On a directory with no
 `node_modules`, `pokie init --no-install` now refuses before writing the scaffold and points at either
@@ -1839,16 +1859,19 @@ dependency tree. The command prints the exact local-install command to use inste
 basename become the default. `--game-id <id>`/`--game-name <name>`/`--version <version>` override the game
 info's `id`/`name`/`version` only — `--game-id` never seeds or otherwise changes `package.json`'s `name`,
 which is controlled solely by `--package-name`/the existing name/the directory-derived default above.
+`--package-name` must be a valid npm package name (lowercase letters, digits, `.`, `_`, `-`, optionally
+`@scope/name`), and `--version` must be valid semver (`MAJOR.MINOR.PATCH`, optionally with a prerelease/build
+suffix). An invalid override is rejected with its accepted shape before `pokie init` writes anything.
 
 **Safety guard:** a directory that already has files in it, and doesn't yet look like a package `pokie init`
 itself produced or is resuming (no `package.json`, or one whose `pokie.entry` doesn't already match what a fresh
 merge would write there), is left untouched unless `--yes` is given:
 
 ```
-$ pokie init./some-other-project
+$ pokie init ./some-other-project
 "/path/to/some-other-project" already has files in it and doesn't look like a POKIE package yet.
 Re-run with --yes to merge POKIE's package files into it -- existing files are only ever added to, never overwritten.
-$ pokie init./some-other-project --yes
+$ pokie init ./some-other-project --yes
  updated package.json
  created tsconfig.json...
 ```
@@ -1883,8 +1906,8 @@ The positional also accepts a Blueprint, a native Outcome Library (with `--mode`
 build. See the [WASM quick start](#wasm-quick-start) for the seeded single-worker comparison with replay.
 
 ```
-pokie sim./sample-slot --plays 10000 --seed demo --out report.json
-pokie sim./sample-slot --plays 1000000 --seed demo --workers 4 --out report.json
+pokie sim ./sample-slot --plays 10000 --seed demo --out report.json
+pokie sim ./sample-slot --plays 1000000 --seed demo --workers 4 --out report.json
 ```
 
 Options:
@@ -1907,7 +1930,9 @@ Options:
  on-disk game package** — each worker thread calls `loadPokieGame` on it independently, so this doesn't work
  against an in-memory/mocked game (not a concern for normal CLI use, only for embedding `pokie sim`'s underlying
  API in your own tooling).
-- `--out <file>` — write the JSON report to `<file>`.
+- `--out <file>` — write the JSON report to `<file>`. A previous simulation report at that path is replaced
+ (so re-running the same command keeps working); the simulated source file itself and any other existing
+ non-report file are refused rather than overwritten.
 - `--format json` — print the JSON report to stdout instead of the default human-readable summary. Independent of
  `--out`: combine both to see the report and save it in the same run.
 - `--brief` — keep the default human-readable summary to headline metrics (RTP, interval, hit frequency,
@@ -2098,7 +2123,7 @@ By default `pokie sim` plays exactly `--rounds` rounds — the pre-existing, unc
 running RTP estimate has stabilized, instead of always playing every requested round:
 
 ```
-pokie sim./sample-slot --rounds 5000000 --seed demo \
+pokie sim ./sample-slot --rounds 5000000 --seed demo \
  --min-rounds 100000 --rtp-tolerance 0.002 --check-interval 25000 --out report.json
 ```
 
@@ -2154,12 +2179,14 @@ the `AggregateSimulationRunner`/`ParallelSimulationRunner`/`pokie sim` path.
 ## `pokie report <projectOrSimulationReportJson>`
 
 Renders a JSON report produced by [`pokie sim --out`](#pokie-sim-packageroot) as JSON, a human-readable Markdown
-document, or a complete HTML document. When the path instead resolves to an Outcome Library Folder or Stake connector
+document, or a complete HTML document. Input reports must declare the current `schemaVersion: 1`; a missing or
+unsupported version is rejected instead of being interpreted with current field semantics. When the path instead
+resolves to an Outcome Library Folder or Stake connector
 project, it dispatches to that project's reader and renders the same three formats from that source's
 exact per-mode outcome analysis.
 
 ```
-pokie sim./sample-slot --rounds 10000 --out sim.json
+pokie sim ./sample-slot --rounds 10000 --out sim.json
 pokie report sim.json --format html --out report.html
 pokie report sim.json --details --out full-audit.md
 
@@ -2177,7 +2204,12 @@ Options:
  appendix.
 - `--out <file>` — also write the complete printed output to `<file>`. The command writes atomically and only
  announces the destination after success; for a write error choose an existing writable directory and rerun the
- shown command.
+ shown command. An existing destination is only replaced when it looks like a prior POKIE report in the selected
+ format; project metadata (`package.json`, `package-lock.json`, `tsconfig.json`, `README.md`, `LICENSE`) and
+ unrelated files are refused, so re-running into an old report keeps working without risking a source file.
+ The input report itself and any existing file inside an outcome-library or Stake export are refused because
+ those file sets are integrity-bound (a new report file beside the source is allowed); a certification pack
+ additionally refuses any path inside the pack, since adding a file there invalidates its recorded file set.
 - `--quiet` — with `--out <file>`, write the report without echoing the rendered document to stdout. The command
  still prints the destination notice. It is an error without `--out`.
 
@@ -2231,20 +2263,23 @@ Failure modes:
 - An unrecognized `<projectOrSimulationReportJson>` that isn't valid JSON throws `"<path>" is not valid JSON: <reason>`.
 - Valid JSON that doesn't look like a `SimulationReport` or `SimulationReportSet` (missing `game`/`rtp`/`rounds`/...
  or `game`/`modes`/... fields) throws `"<path>" does not look like a pokie sim report...`.
+- A report with a missing or unsupported `schemaVersion` (including legacy reports without one) is rejected with
+ `unsupported simulation report schemaVersion ...` instead of being rendered under current semantics.
 - A `SimulationReportSet` against a renderer without `renderSet()` throws
  `This renderer does not support multi-mode report sets...`.
 
 ## `pokie diff <leftProjectOrReportJson> <rightProjectOrReportJson>`
 
 Compares two JSON reports produced by [`pokie sim --out`](#pokie-sim-packageroot), or two resolved Outcome
-Library folders and/or Stake Engine exports. Simulation reports show sampled runtime metrics and feature/category
+Library folders and/or Stake Engine exports. Input simulation reports must declare `schemaVersion: 1`; a missing or
+unsupported version is rejected. Simulation reports show sampled runtime metrics and feature/category
 breakdowns; outcome sources show their exact per-mode analyses. A simulation report and an outcome
 source cannot be mixed because they do not share one meaningful metric interface.
 
 ```
-pokie sim./sample-slot --rounds 100000 --seed demo --out before.json
+pokie sim ./sample-slot --rounds 100000 --seed demo --out before.json
 #...change the game's config...
-pokie sim./sample-slot --rounds 100000 --seed demo --out after.json
+pokie sim ./sample-slot --rounds 100000 --seed demo --out after.json
 pokie diff before.json after.json
 ```
 
@@ -2460,7 +2495,7 @@ state where supported; the package limitations below apply to the package path. 
 [WASM quick start](#wasm-quick-start) for matching seeds and round counts.
 
 ```
-pokie replay./sample-slot --seed demo --round 42 --out replay.json
+pokie replay ./sample-slot --seed demo --round 42 --out replay.json
 ```
 
 Options:
@@ -2485,7 +2520,7 @@ When `<packageRoot>` is a native Outcome library folder, replay is an exact reco
 opened library rather than best-effort package replay and requires `seed`, one-based `round`, and `mode`:
 
 ```sh
-pokie replay./outcome-library --seed recorded-seed --round 7 --mode base --out replay.json
+pokie replay ./outcome-library --seed recorded-seed --round 7 --mode base --out replay.json
 ```
 
 The returned descriptor includes `outcomeSource` with the game, library id/hash, mode, selection algorithm,
@@ -2569,9 +2604,9 @@ An existing directory without `package.json` is treated as an outcome-library ca
 folder gets the actionable `index.json` diagnostic instead of a package-loading error.
 
 ```
-pokie validate./sample-slot
-pokie validate./game.blueprint.json
-pokie validate./outcomes --deep
+pokie validate ./sample-slot
+pokie validate ./game.blueprint.json
+pokie validate ./outcomes --deep
 ```
 
 ```
@@ -2612,7 +2647,7 @@ message for normal validation failures.
  schemaVersion: 1;
  project: {
  path: string;
- kind: "package" | "blueprint" | "outcome-library" | "unknown";
+ kind: "package" | "blueprint" | "outcome-library" | "stake-engine" | "wasm" | "par-workbook" | "unknown";
  };
  deep: boolean;
  valid: boolean;
@@ -2655,7 +2690,7 @@ Identifies a supported POKIE project (Blueprint, game package, Outcome Library, 
 or compatible WASM component), its purpose, prerequisites, and available next actions without running its game.
 
 ```
-pokie inspect./sample-slot
+pokie inspect ./sample-slot
 ```
 
 Inspection reads project descriptors; it does not attest to a package’s original Blueprint, hash, or build
@@ -2690,7 +2725,7 @@ requests get a bare `204`. This is what lets [`pokie client`](#pokie-client-pack
 different origin/port by design) talk to this server's API at all.
 
 ```
-pokie serve./sample-slot --port 4000 --host 127.0.0.1
+pokie serve ./sample-slot --port 4000 --host 127.0.0.1
 ```
 
 ```
@@ -3309,8 +3344,8 @@ running `pokie serve` (default `http://127.0.0.1:3000`). Use [`pokie dev`](#poki
 to run both together with zero configuration.
 
 ```
-pokie serve./sample-slot # in one terminal
-pokie client./sample-slot # in another
+pokie serve ./sample-slot # in one terminal
+pokie client ./sample-slot # in another
 ```
 
 ```
@@ -3367,7 +3402,7 @@ child processes — waits for the API's `GET /health` to actually respond, best-
 pointed at the client, and cleanly stops both servers on `Ctrl+C` (`SIGINT`/`SIGTERM`).
 
 ```
-pokie dev./sample-slot
+pokie dev ./sample-slot
 ```
 
 ```
@@ -4004,19 +4039,19 @@ A typical end-to-end loop, from a fresh directory to a running dev server, chain
 ```
 pokie init sample-slot
 
-pokie validate./sample-slot
+pokie validate ./sample-slot
 
-pokie sim./sample-slot --rounds 100000 --seed before --out before.json
+pokie sim ./sample-slot --rounds 100000 --seed before --out before.json
 pokie report before.json --format markdown --out before.md
 
 #...tweak the game's paytable/config...
 
-pokie sim./sample-slot --rounds 100000 --seed before --out after.json
+pokie sim ./sample-slot --rounds 100000 --seed before --out after.json
 pokie diff before.json after.json
 
-pokie replay./sample-slot --seed before --round 42 --out replay.json
+pokie replay ./sample-slot --seed before --round 42 --out replay.json
 
-pokie dev./sample-slot
+pokie dev ./sample-slot
 ```
 
 Each step builds on the same `<packageRoot>`:
@@ -4242,7 +4277,7 @@ Simulation console output includes the saved report's sampling, empirical precis
 
 ```sh
 pokie diff old.blueprint.json new.blueprint.json
-pokie diff./old-package./new-package --comparison definition --format json
+pokie diff ./old-package ./new-package --comparison definition --format json
 pokie diff model.xlsx model.blueprint.json --comparison definition --ci
 pokie diff old.blueprint.json new.blueprint.json --format json --out new-diff.json
 ```
@@ -4352,6 +4387,8 @@ entire `pokie optimize` JSON output as `review.json` (not just its nested `revie
 is optional. Pass `--policy request.json` as well only when `--apply` points at a bare `{review}` object.
 The latter reruns the request and checks reviewed source, request and candidate revisions before
 committing. Changed locks/source/policy require another review; `--apply` cannot combine with `--out`.
+A mathematically no-op candidate is reported with an `apply` diagnostic and leaves the authored source
+byte-identical instead of materializing default reel sources or reformatting it.
 Exit codes remain success/attained 0, operational failure 1, infeasible 2, invalid 3, unsupported 4,
 exhausted 5, SIGINT cancellation 6 and inconclusive 7. See [optimization](https://github.com/fromstan/pokie-core/blob/develop/docs/optimization.md) for the six
 conditional connectors, author opt-in, confidence results, apply rollback and restart limits.

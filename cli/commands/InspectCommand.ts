@@ -14,6 +14,7 @@ import {
     WASM_RUNTIME_REPLAY_CAPABILITY,
 } from "@fromstan/pokie-core";
 import fs from "fs";
+import path from "path";
 import {CliCommandHandling} from "../CliCommandHandling.js";
 import {createCommanderCliCommand, isCommanderHelpDisplay, translateCommanderError} from "./internal/CommanderCliAdapter.js";
 import {quoteShellArgument} from "./internal/quoteShellArgument.js";
@@ -116,9 +117,14 @@ export class InspectCommand implements CliCommandHandling {
     private async print(project: PokieProject): Promise<void> {
         const presentation = describeProjectPresentation(project);
         const kind = presentation.kind === "Game Blueprint" ? "Game design (Blueprint)" : presentation.kind;
+        const entryProblem = project.type === "tsPackage" ? this.runtimeEntryProblem(project) : undefined;
         console.log(`Inspecting ${kind} at "${project.rootPath}"\n`);
         console.log(`  kind             ${kind}`);
-        console.log(`  purpose          ${presentation.purpose}`);
+        console.log(`  purpose          ${entryProblem === undefined ? presentation.purpose : "A game package whose declared runtime entry is missing or unbuilt."}`);
+
+        if (entryProblem !== undefined) {
+            console.log(`  runtime          unavailable — ${entryProblem}`);
+        }
 
         const wasmManifest = project.type === "wasm" ? await this.printWasmManifest(project) : undefined;
         if (project.type === "outcomeLibrary") await this.printOutcomeLibraryModes(project);
@@ -127,11 +133,21 @@ export class InspectCommand implements CliCommandHandling {
         // narrowed in describeProjectPresentation() from the resolved per-operation capabilities;
         // preserve that result rather than treating every artifact block as generically runnable.
         const nextActions = project.type === "wasm" && wasmManifest?.artifact === undefined ? [] : presentation.nextActions;
-        if (nextActions.length > 0) {
+        const runnableActions = entryProblem === undefined
+            ? nextActions
+            : nextActions.filter((action) => !/^pokie (sim|replay|serve|dev|run)\b/.test(action.command));
+        if (runnableActions.length > 0) {
             console.log("\nAvailable next actions:");
-            for (const action of nextActions) {
+            for (const action of runnableActions) {
                 console.log(`  ${action.label}:\n    ${action.command.replace("<path>", quoteShellArgument(project.rootPath))}`);
             }
+        }
+
+        if (entryProblem !== undefined) {
+            console.log(
+                `\nRuntime actions are hidden until the package can be loaded: ${entryProblem}. ` +
+                    `Run "npm run build" in "${project.rootPath}" or repair "pokie.entry", then inspect it again.`,
+            );
         }
 
         if (presentation.prerequisites.length > 0) {
@@ -139,6 +155,31 @@ export class InspectCommand implements CliCommandHandling {
             for (const prerequisite of presentation.prerequisites) {
                 console.log(`  - ${prerequisite}`);
             }
+        }
+    }
+
+    private runtimeEntryProblem(project: Extract<PokieProject, {type: "tsPackage"}>): string | undefined {
+        const packageJsonPath = path.join(project.rootPath, "package.json");
+        if (!fs.existsSync(packageJsonPath)) return undefined;
+        let packageJson: Record<string, unknown>;
+        try {
+            packageJson = JSON.parse(fs.readFileSync(packageJsonPath, "utf-8")) as Record<string, unknown>;
+        } catch (error) {
+            return `"${packageJsonPath}" could not be read: ${error instanceof Error ? error.message : String(error)}`;
+        }
+        const pokie = packageJson.pokie;
+        const entry = typeof pokie === "object" && pokie !== null && !Array.isArray(pokie)
+            ? (pokie as Record<string, unknown>).entry
+            : undefined;
+        const declared = typeof entry === "string" && entry.trim().length > 0 ? entry : packageJson.main;
+        if (typeof declared !== "string" || declared.trim().length === 0) {
+            return 'package.json declares no "pokie.entry" or "main" module';
+        }
+        const entryPath = path.resolve(project.rootPath, declared);
+        try {
+            return fs.statSync(entryPath).isFile() ? undefined : `declared entry "${declared}" is not a regular file`;
+        } catch {
+            return `declared entry "${declared}" does not exist`;
         }
     }
 

@@ -27,8 +27,10 @@ import {
 } from "@fromstan/pokie-core";
 import {CliCommandHandling} from "../CliCommandHandling.js";
 import {ensureArtifactDestinationParent} from "@fromstan/pokie-core";
+import {describeOutputDestinationError} from "../internal/describeOutputDestinationError.js";
 
 import {assertBlueprintImportDestination} from "./internal/assertBlueprintImportDestination.js";
+import {assertNoSymlinkedExchangeFiles} from "./internal/assertNoSymlinkedExchangeFiles.js";
 import {assertParWorkbookDestination} from "./internal/assertParWorkbookDestination.js";
 import {CommanderErrorMessages, createCommanderCliCommand, isCommanderHelpDisplay, translateCommanderError} from "./internal/CommanderCliAdapter.js";
 import {parseNonEmptyPathOption} from "./internal/parseNonEmptyPathOption.js";
@@ -50,6 +52,23 @@ function createCliImportCancellation(): {readonly signal: AbortSignal; readonly 
     const onCancel = () => controller.abort();
     process.once("SIGINT", onCancel);
     return {signal: controller.signal, cleanup: () => process.off("SIGINT", onCancel)};
+}
+
+// The workbook writer stages into `.<name>.tmp-<hex>` beside the destination and its own error names
+// that internal path. Translate the underlying filesystem code against the requested --out value so a
+// caller can act on the destination they actually chose.
+function describeParWorkbookWriteError(destination: string, error: unknown): Error {
+    const details = (error as {details?: {code?: unknown}} | null)?.details;
+    const code = typeof details?.code === "string" ? details.code : (error as {code?: unknown} | null)?.code;
+    if (code === "EEXIST") {
+        return new Error(
+            `Cannot write PAR workbook to "${destination}" because that destination already exists. ` +
+                "Choose a new unused --out path.",
+        );
+    }
+    const described = typeof code === "string" ? describeOutputDestinationError(destination, {code}) : undefined;
+    if (described !== undefined) return new Error(described);
+    return error instanceof Error ? error : new Error(String(error));
 }
 
 // One CLI verb ("pokie par <import|export>") rather than two top-level commands, matching how PAR
@@ -203,6 +222,9 @@ export class ParCommand implements CliCommandHandling {
             }, "summary" as ImportFormat)
             .option("--dry-run", "preview the prepared import without writing anything")
             .action(async (inputPath: string, excess: string[], options: {out?: string; format: ImportFormat; dryRun?: boolean}) => {
+                if (!inputPath) {
+                    throw new Error(IMPORT_USAGE);
+                }
                 if (excess.length > 0) {
                     throw new Error(`Unknown option "${excess[0]}". ${IMPORT_USAGE}`);
                 }
@@ -211,8 +233,10 @@ export class ParCommand implements CliCommandHandling {
                     assertBlueprintImportDestination(outPath);
                     const source = await this.prepareImportSource(inputPath);
                     const plan = await this.registry.preparePlan(source, "blueprint", {destinationPath: outPath});
-                    await this.registry.validate("blueprint", source, plan);
+                    if (plan.status === "unavailable") throw new Error(plan.diagnostic?.message ?? "PAR import could not be planned.");
+                    if (plan.status === "planned") await this.registry.validate("blueprint", source, plan);
                     console.log(`Dry run -- would import PAR workbook "${source.rootPath}" to "${outPath}" (file destination). No files written.`);
+                    if (plan.status === "conflict") console.log(`Note: a real import would refuse this occupied destination; remove it or choose a new --out path first.`);
                     this.printPreparedPlan(plan);
                     console.log(`Evidence: generated beside the imported Blueprint at "${outPath}.conversion-evidence.json"; lossless eligibility is determined from the workbook's Meta/hash and explicit import facts.`);
                     exitCodeRef.value = 0;
@@ -229,6 +253,9 @@ export class ParCommand implements CliCommandHandling {
             .option("--out <output.xlsx>", "output path (default: <config.json> with a .par.xlsx extension)", parseNonEmptyPathOption("--out", EXPORT_USAGE))
             .option("--dry-run", "preview the prepared export without writing anything")
             .action(async (blueprintPath: string, excess: string[], options: {out?: string; dryRun?: boolean}) => {
+                if (!blueprintPath) {
+                    throw new Error(EXPORT_USAGE);
+                }
                 if (excess.length > 0) {
                     throw new Error(`Unknown option "${excess[0]}". ${EXPORT_USAGE}`);
                 }
@@ -350,6 +377,7 @@ export class ParCommand implements CliCommandHandling {
     }
 
     private async prepareImportSource(inputPath: string): Promise<PokieProject> {
+        assertNoSymlinkedExchangeFiles(inputPath, "PAR workbook");
         const project = await this.resolveProject.resolve(inputPath);
         if (project === undefined) {
             // The importer remains the authority for workbook-format diagnostics.
@@ -458,10 +486,13 @@ export class ParCommand implements CliCommandHandling {
             publish: async (read) => {
                 publication = undefined;
                 ensureArtifactDestinationParent(outPath);
-                const issues = await this.exporter.exportToFile(read.blueprint, outPath, blueprintPath, {signal, includeMath: true, onPublication: owned => {
-                    publication = owned;
-                }});
-                return issues;
+                try {
+                    return await this.exporter.exportToFile(read.blueprint, outPath, blueprintPath, {signal, includeMath: true, onPublication: owned => {
+                        publication = owned;
+                    }});
+                } catch (error) {
+                    throw describeParWorkbookWriteError(outPath, error);
+                }
             },
             rollback,
             cleanup: ({error}: {error?: unknown}) => error === undefined ? undefined : rollback(),

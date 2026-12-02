@@ -71,6 +71,41 @@ describe("ReelCommand", () => {
         expect(command.getDescription().length).toBeGreaterThan(0);
     });
 
+    it.each(["--apply", "--write-reels"] as const)("refuses an existing explicit --out for %s", async action => {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), "pokie-reel-existing-out-"));
+        const source = path.join(root, "game.blueprint.json");
+        const occupied = path.join(root, "occupied.json");
+        fs.writeFileSync(source, JSON.stringify(baseBlueprint));
+        fs.writeFileSync(occupied, "sentinel");
+        const command = new ReelCommand(loaderFor(baseBlueprint));
+
+        try {
+            await expect(command.run(["generate", source, action, "--out", occupied])).rejects.toThrow(
+                `Cannot write reel-generated Blueprint to "${occupied}" because that destination already exists.`,
+            );
+            expect(fs.readFileSync(occupied, "utf8")).toBe("sentinel");
+        } finally {
+            fs.rmSync(root, {recursive: true, force: true});
+        }
+    });
+
+    it("refuses --apply over a symbolic link instead of replacing the link", async () => {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), "pokie-reel-symlink-"));
+        const target = path.join(root, "real.blueprint.json");
+        const link = path.join(root, "link.blueprint.json");
+        fs.writeFileSync(target, "{}");
+        fs.symlinkSync(target, link);
+        const command = new ReelCommand(loaderFor(baseBlueprint));
+
+        try {
+            await expect(command.run(["generate", link, "--apply"])).rejects.toThrow(`"${link}" is a symbolic link.`);
+            expect(fs.lstatSync(link).isSymbolicLink()).toBe(true);
+            expect(fs.readFileSync(target, "utf8")).toBe("{}");
+        } finally {
+            fs.rmSync(root, {recursive: true, force: true});
+        }
+    });
+
     it("rejects when run with no subcommand", async () => {
         const command = new ReelCommand(loaderFor(baseBlueprint));
 
@@ -382,17 +417,16 @@ describe("ReelCommand", () => {
             renameSpy.mockRestore();
         });
 
-        it("--apply --out <file> writes the new file atomically without disturbing an unrelated existing file at --out", async () => {
+        it("--apply --out <new file> stages atomically and leaves no destination when the write fails", async () => {
             const outPath = path.join(tempDir, "custom.json");
-            fs.writeFileSync(outPath, "STALE OUT CONTENTS", "utf-8");
             const command = new ReelCommand(loaderFor(baseBlueprint));
             const writeSpy = jest.spyOn(fs.promises, "writeFile").mockRejectedValueOnce(new Error("disk full"));
 
             await expect(command.run(["generate", blueprintPath, "--apply", "--out", outPath])).rejects.toThrow("disk full");
 
-            expect(fs.readFileSync(outPath, "utf-8")).toBe("STALE OUT CONTENTS");
+            expect(fs.existsSync(outPath)).toBe(false);
             expect(fs.readFileSync(blueprintPath, "utf-8")).toBe(originalContents);
-            expect(fs.readdirSync(tempDir).sort()).toEqual(["custom.json", "game.json"]);
+            expect(fs.readdirSync(tempDir)).toEqual(["game.json"]);
             writeSpy.mockRestore();
         });
     });

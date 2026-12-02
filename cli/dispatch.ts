@@ -1,6 +1,9 @@
 import {CliCommandHandling} from "./CliCommandHandling.js";
-import {BlueprintPreparationError, GamePackagePreparationError, describeDestinationFilesystemProblem} from "@fromstan/pokie-core";
+import {BlueprintPreparationError, GamePackagePreparationError} from "@fromstan/pokie-core";
+import path from "path";
 
+import {describeAtomicPublicationError} from "./internal/describeAtomicPublicationError.js";
+import {describeOutputDestinationError} from "./internal/describeOutputDestinationError.js";
 import {isTopLevelHelpRequest, isTopLevelVersionRequest, resolveCliInvocation} from "./resolveCliInvocation.js";
 import {buildUsageText} from "./usageText.js";
 
@@ -41,6 +44,22 @@ function printUnknownCommand(input: string, commands: CliCommandHandling[]): voi
     const suggestion = suggestedCommand(input, commands);
     const nextStep = suggestion === undefined ? "Run `pokie --help` to list commands." : `Did you mean \`${suggestion}\`? Run \`pokie ${suggestion} --help\` for usage.`;
     console.error(`Unknown command ${JSON.stringify(input)}. ${nextStep}`);
+}
+
+// A missing path is a project/path problem, not a typo'd command. Keep the distinction to the token's
+// apparent shape: bare words still get command suggestions, while absolute, relative or nested paths
+// get a project-path diagnostic instead of "Unknown command".
+function looksLikeProjectPath(input: string): boolean {
+    if (input.startsWith("-")) return false;
+    const lower = input.toLowerCase();
+    return path.isAbsolute(input) ||
+        input.startsWith("./") ||
+        input.startsWith("../") ||
+        input.startsWith("~/") ||
+        input.includes(path.sep) ||
+        lower.endsWith(".json") ||
+        lower.endsWith(".xlsx") ||
+        lower.endsWith(".wasm");
 }
 
 // The real top-level dispatch logic behind the `pokie` binary: resolve argv against the given
@@ -85,7 +104,12 @@ export async function dispatch(commands: CliCommandHandling[], argv: string[], v
         commands.map((candidate) => candidate.getName()),
     );
     if (!invocation) {
-        printUnknownCommand(argv[2], commands);
+        const requested = argv[2];
+        if (requested !== undefined && looksLikeProjectPath(requested)) {
+            console.error(`"${requested}" does not exist or is not a POKIE project. Check the path, then run "pokie inspect <path>" or "pokie --help".`);
+            return 1;
+        }
+        printUnknownCommand(requested, commands);
         return 1;
     }
 
@@ -106,7 +130,8 @@ export async function dispatch(commands: CliCommandHandling[], argv: string[], v
         // actionable remedy here as the final safety net for commands that surface a raw Node error before their
         // own domain writer can translate it; unrelated errors keep their existing message unchanged.
         const failedPath = (error as {path?: unknown} | null)?.path;
-        const described = typeof failedPath === "string" ? describeDestinationFilesystemProblem(failedPath, error) : undefined;
+        const described = describeAtomicPublicationError(error) ??
+            (typeof failedPath === "string" ? describeOutputDestinationError(failedPath, error) : undefined);
         console.error(described ?? (error instanceof Error ? error.message : String(error)));
         // A BlueprintPreparationError's or GamePackagePreparationError's own "details" (a failed
         // "npm install"'s raw npm stderr) is deliberately never folded into the human-readable message

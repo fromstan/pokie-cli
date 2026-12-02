@@ -1,13 +1,14 @@
 {
     "name": "@fromstan/pokie-cli",
-    "version": "2.0.3",
-    "description": "POKIE command-line interface.",
+    "version": "2.0.4",
+    "description": "POKIE command-line interface and local Studio application server.",
     "type": "module",
     "bin": {
         "pokie": "./dist/cli/pokie.js"
     },
     "files": [
         "dist/",
+        "docs/",
         "README.md",
         "LICENSE"
     ],
@@ -23,13 +24,12 @@
     "scripts": {
         "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.client.json",
         "build": "shx rm -rf dist && tsc -p tsconfig.json && npm run build-client && shx chmod +x dist/cli/pokie.js",
-        "build-client": "tsc -p tsconfig.client.json && shx cp cli/client/index.html cli/client/style.css dist/cli/client/",
+        "build-client": "tsc -p tsconfig.client.json && shx mkdir -p dist/cli/client/vendor/pokie-core/client && shx cp -r node_modules/@fromstan/pokie-core/dist/esm/client/player dist/cli/client/vendor/pokie-core/client/ && shx cp cli/client/index.html cli/client/style.css dist/cli/client/",
         "test": "NODE_OPTIONS=--experimental-vm-modules jest --runInBand",
         "prepack": "npm run build"
     },
     "dependencies": {
-        "@fromstan/pokie-core": "2.0.3",
-        "@fromstan/pokie-studio": "2.0.3",
+        "@fromstan/pokie-core": "2.0.4",
         "commander": "^14.0.3"
     },
     "devDependencies": {
@@ -43,5 +43,24 @@
     },
     "publishConfig": {
         "access": "public"
+    },
+    "peerDependencies": {
+        "@fromstan/pokie-studio": "2.0.4"
+    },
+    "peerDependenciesMeta": {
+        "@fromstan/pokie-studio": {
+            "optional": true
+        }
+    },
+    "exports": {
+        "./server": {
+            "types": "./dist/server/index.d.ts",
+            "import": "./dist/server/index.js"
+        },
+        "./server/*": {
+            "types": "./dist/server/*.d.ts",
+            "import": "./dist/server/*.js"
+        },
+        "./package.json": "./package.json"
     }
 }

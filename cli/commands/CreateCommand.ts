@@ -31,6 +31,8 @@ import {standardInputLooksScripted} from "./internal/standardInputLooksScripted.
 import {quoteShellArgument} from "./internal/quoteShellArgument.js";
 import {BlueprintFileWriteResult, writeBlueprintFileAtomically as writeBlueprintFileAtomicallyDefault} from "./internal/writeBlueprintFileAtomically.js";
 import {assertBlueprintJsonDestination} from "./internal/assertBlueprintImportDestination.js";
+import {isValidNpmPackageName, isValidSemver} from "./internal/packageMetadataValidation.js";
+import {parseNonEmptyPathOption} from "./internal/parseNonEmptyPathOption.js";
 
 type RandomPreset = "default" | "variant";
 
@@ -199,7 +201,7 @@ export class CreateCommand implements CliCommandHandling {
                     return value as RandomPreset;
                 },
             )
-            .option("--out <file>", "output path (default: derived from the written design's own package id)")
+            .option("--out <file>", "output path (default: derived from the written design's own package id)", parseNonEmptyPathOption("--out", USAGE))
             .action(
                 async (
                     name: string | null,
@@ -261,6 +263,13 @@ export class CreateCommand implements CliCommandHandling {
             console.error(GUIDANCE_NOT_INTERACTIVE);
             return 1;
         }
+        if (out !== undefined) {
+            assertBlueprintJsonDestination(out, "a Blueprint");
+            if (this.fileExists(out)) {
+                console.error(this.alreadyExistsMessage(out));
+                return 1;
+            }
+        }
 
         const prompt = this.createPrompt();
         try {
@@ -293,6 +302,16 @@ export class CreateCommand implements CliCommandHandling {
                     console.error(`  - ${issue.code}: ${issue.message}`);
                 }
                 return 1;
+            }
+            const packageProblems = [
+                ...(isValidNpmPackageName(blueprint.info.id) ? [] : [`"info.id" ${JSON.stringify(blueprint.info.id)} is not a valid npm package name`]),
+                ...(isValidSemver(blueprint.info.version) ? [] : [`"info.version" ${JSON.stringify(blueprint.info.version)} is not valid semver`]),
+            ];
+            if (packageProblems.length > 0) {
+                console.log(
+                    `  warning  package-metadata: ${packageProblems.join("; ")}. ` +
+                        '"pokie build <blueprint> --target tsPackage" will reject this Blueprint until those fields are npm/semver-safe.',
+                );
             }
             if (this.fileExists(filePath)) {
                 console.error(this.alreadyExistsMessage(filePath));

@@ -145,6 +145,46 @@ describe("ParCommand", () => {
             expect(writeFile).toHaveBeenCalledWith("custom.json", expect.any(String));
         });
 
+        it("refuses a symlinked PAR workbook", async () => {
+            const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "pokie-par-command-import-symlink-"));
+            const workbookPath = path.join(workDir, "source.par.xlsx");
+            const linkPath = path.join(workDir, "link.par.xlsx");
+            try {
+                await new ParSheetExporter("1.3.0").exportToFile(fullBlueprint, workbookPath);
+                fs.symlinkSync(workbookPath, linkPath);
+
+                await expect(new ParCommand("1.3.0").run(["import", linkPath, "--out", path.join(workDir, "out.json")])).rejects.toThrow(
+                    /is a symbolic link\. PAR workbook import reads only regular files/,
+                );
+                expect(fs.existsSync(path.join(workDir, "out.json"))).toBe(false);
+            } finally {
+                fs.rmSync(workDir, {recursive: true, force: true});
+            }
+        });
+
+        it("previews an import into an occupied destination without writing or failing", async () => {
+            const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "pokie-par-command-import-preview-test-"));
+            const workbookPath = path.join(workDir, "source.par.xlsx");
+            const occupiedOutputPath = path.join(workDir, "occupied.blueprint.json");
+            const occupiedBytes = Buffer.from("existing blueprint output");
+            const logSpy = jest.spyOn(console, "log").mockImplementation(() => undefined);
+
+            try {
+                await new ParSheetExporter("1.3.0").exportToFile(fullBlueprint, workbookPath);
+                fs.writeFileSync(occupiedOutputPath, occupiedBytes);
+
+                expect(await new ParCommand("1.3.0").run(["import", workbookPath, "--out", occupiedOutputPath, "--dry-run"])).toBe(0);
+
+                const printed = logSpy.mock.calls.map((call) => call[0]).join("\n");
+                expect(printed).toContain("Dry run -- would import PAR workbook");
+                expect(printed).toContain("a real import would refuse this occupied destination");
+                expect(fs.readFileSync(occupiedOutputPath)).toEqual(occupiedBytes);
+            } finally {
+                logSpy.mockRestore();
+                fs.rmSync(workDir, {recursive: true, force: true});
+            }
+        });
+
         it("refuses occupied and non-JSON outputs without changing either file", async () => {
             const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "pokie-par-command-import-conflict-test-"));
             const workbookPath = path.join(workDir, "source.par.xlsx");
@@ -296,6 +336,22 @@ describe("ParCommand", () => {
 
             await expect(command.run(["export", "game.json", "--out", "game"])).rejects.toThrow(/ending in "\.xlsx"/);
             expect(exporter.calledWith).toBeUndefined();
+        });
+
+        it("names the requested workbook destination when its writer cannot stage a temp file", async () => {
+            const exporter: ParSheetExporting = {
+                exportToFile() {
+                    return Promise.reject(Object.assign(new Error('Cannot write "/proc/.game.par.xlsx.tmp-abc" (ENOENT).'), {
+                        code: "XLV_E_FILE_WRITE",
+                        details: {path: "/proc/.game.par.xlsx.tmp-abc", code: "ENOENT"},
+                    }));
+                },
+            };
+            const command = new ParCommand("1.3.0", createStubImporter({blueprint: fullBlueprint, provenance: undefined, issues: []}), exporter, () => rawBlueprint);
+
+            await expect(command.run(["export", "game.json", "--out", "/proc/game.par.xlsx"])).rejects.toThrow(
+                'Could not create "/proc/game.par.xlsx" because its parent folder is missing or cannot hold a temporary file.',
+            );
         });
 
         it("refuses occupied and resolved Blueprint-alias outputs without changing either file", async () => {

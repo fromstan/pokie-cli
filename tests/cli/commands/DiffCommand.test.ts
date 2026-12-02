@@ -38,6 +38,7 @@ function resolvingOnly(existing: string): ProjectResolving {
 describe("DiffCommand", () => {
     function simulationReport(): object {
         return {
+            schemaVersion: 1,
             game: {id: "game", name: "Game", version: "0.1.0"},
             requestedRounds: 10,
             rounds: 10,
@@ -65,6 +66,12 @@ describe("DiffCommand", () => {
         } finally {
             fs.rmSync(directory, {recursive: true, force: true});
         }
+    });
+
+    it("names --comparison when it has no value", async () => {
+        await expect(new DiffCommand().run(["a.json", "b.json", "--comparison"])).rejects.toThrow(
+            /--comparison expects auto, definition or statistics/,
+        );
     });
 
     it("names a missing comparison path instead of calling it a simulation report", async () => {
@@ -137,6 +144,26 @@ describe("DiffCommand", () => {
             expect(written.perMode.base.rtp.left).toBeCloseTo(0.15, 10);
             expect(written.perMode.base.rtp.right).toBeCloseTo(0.3, 10);
             expect(written.perMode.base.rtp.delta).toBeCloseTo(0.15, 10);
+        } finally {
+            logSpy.mockRestore();
+            fs.rmSync(directory, {recursive: true, force: true});
+        }
+    });
+
+    it("names an unavailable output parent instead of leaking the staging directory", async () => {
+        const directory = fs.mkdtempSync(path.join(os.tmpdir(), "pokie-diff-output-error-"));
+        const left = path.join(directory, "left.json");
+        const right = path.join(directory, "right.json");
+        fs.writeFileSync(left, JSON.stringify(simulationReport()));
+        fs.writeFileSync(right, JSON.stringify(simulationReport()));
+        const writeFile = jest.fn(() => {
+            throw Object.assign(new Error("ENOENT: no such file or directory, mkdtemp '/proc/.pokie-diff-XXXXXX'"), {code: "ENOENT"});
+        });
+        const command = new DiffCommand(undefined, writeFile);
+        const logSpy = jest.spyOn(console, "log").mockImplementation(() => undefined);
+        try {
+            await expect(command.run([left, right, "--format", "json", "--out", "/proc/diff.json"]))
+                .rejects.toThrow('Could not create "/proc/diff.json" because its parent folder is missing or cannot hold a temporary file.');
         } finally {
             logSpy.mockRestore();
             fs.rmSync(directory, {recursive: true, force: true});

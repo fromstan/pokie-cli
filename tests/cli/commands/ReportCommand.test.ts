@@ -28,6 +28,7 @@ import {createPackageExtractionTestEnvironment, PACKAGE_EXTRACTION_TEST_TIMEOUT}
 import {buildOutcomeLibraryFolderModeInput} from "../../weightedoutcome/folder/OutcomeLibraryFolderTestFixtures.js";
 
 const report: SimulationReport = {
+    schemaVersion: 1,
     game: {id: "sample-slot", name: "Sample Slot", version: "0.1.0"},
     requestedRounds: 10000,
     rounds: 9800,
@@ -51,8 +52,8 @@ const report: SimulationReport = {
 };
 
 function omitNewReportFields(fullReport: SimulationReport): object {
-    const {game, requestedRounds, rounds, seed, totalBet, totalWin, rtp, hitFrequency, maxWin, durationMs, spinsPerSecond} = fullReport;
-    return {game, requestedRounds, rounds, seed, totalBet, totalWin, rtp, hitFrequency, maxWin, durationMs, spinsPerSecond};
+    const {schemaVersion, game, requestedRounds, rounds, seed, totalBet, totalWin, rtp, hitFrequency, maxWin, durationMs, spinsPerSecond} = fullReport;
+    return {schemaVersion, game, requestedRounds, rounds, seed, totalBet, totalWin, rtp, hitFrequency, maxWin, durationMs, spinsPerSecond};
 }
 
 function createStubReadFile(files: Record<string, string>): (file: string) => string {
@@ -211,6 +212,12 @@ describe("ReportCommand", () => {
         await expect(command.run(["sim.json", "--out"])).rejects.toThrow(/--out requires a file path/);
     });
 
+    it("names the missing-value option instead of blaming --out", async () => {
+        const command = new ReportCommand(createStubReadFile({"sim.json": JSON.stringify(report)}));
+
+        await expect(command.run(["sim.json", "--template"])).rejects.toThrow(/--template requires a file path/);
+    });
+
     it("throws a clear error when the report file does not exist", async () => {
         const command = new ReportCommand(createStubReadFile({}));
 
@@ -221,6 +228,19 @@ describe("ReportCommand", () => {
         const command = new ReportCommand(createStubReadFile({"broken.json": "{not json"}));
 
         await expect(command.run(["broken.json"])).rejects.toThrow(/"broken\.json" is not valid JSON/);
+    });
+
+    it("escapes authored HTML in simulation Markdown", async () => {
+        const malicious = {...report, game: {...report.game, name: "<img src=x onerror=alert(1)>"}};
+        const command = new ReportCommand(createStubReadFile({"evil.json": JSON.stringify(malicious)}));
+        const logSpy = jest.spyOn(console, "log").mockImplementation(() => undefined);
+
+        await command.run(["evil.json"]);
+
+        const printed = logSpy.mock.calls.map((call) => call[0]).join("\n");
+        expect(printed).toContain("# Simulation Report: &lt;img src=x onerror=alert(1)&gt;");
+        expect(printed).not.toContain("# Simulation Report: <img src=x onerror=alert(1)>");
+        logSpy.mockRestore();
     });
 
     it("throws a clear error when the JSON does not look like a simulation report", async () => {
@@ -446,6 +466,51 @@ describe("ReportCommand", () => {
         (console.log as jest.Mock).mockRestore();
     });
 
+    it("refuses to overwrite unrelated existing files, including project metadata", async () => {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), "report-overwrite-guard-"));
+        const input = path.join(root, "sim.json");
+        const packageJson = path.join(root, "package.json");
+        const notes = path.join(root, "notes.md");
+        fs.writeFileSync(input, JSON.stringify(report));
+        fs.writeFileSync(packageJson, '{"name":"keep-me"}');
+        fs.writeFileSync(notes, "caller-owned notes");
+
+        try {
+            const command = new ReportCommand();
+            await expect(command.run([input, "--out", packageJson])).rejects.toThrow(/project metadata, not a POKIE report/);
+            expect(fs.readFileSync(packageJson, "utf8")).toBe('{"name":"keep-me"}');
+
+            await expect(command.run([input, "--format", "markdown", "--out", notes])).rejects.toThrow(
+                /does not look like a POKIE report/,
+            );
+            expect(fs.readFileSync(notes, "utf8")).toBe("caller-owned notes");
+        } finally {
+            fs.rmSync(root, {recursive: true, force: true});
+        }
+    });
+
+    it("allows regenerating an existing POKIE report of the same format", async () => {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), "report-overwrite-report-"));
+        const input = path.join(root, "sim.json");
+        const prior = path.join(root, "report.md");
+        fs.writeFileSync(input, JSON.stringify(report));
+        fs.writeFileSync(prior, "# Simulation Report: Old\n\nold contents\n");
+
+        try {
+            const writeFile = jest.fn();
+            const command = new ReportCommand(createStubReadFile({[input]: JSON.stringify(report)}), writeFile);
+            const logSpy = jest.spyOn(console, "log").mockImplementation(() => undefined);
+            try {
+                await command.run([input, "--out", prior]);
+                expect(writeFile).toHaveBeenCalledWith(prior, expect.stringContaining("# Simulation Report"));
+            } finally {
+                logSpy.mockRestore();
+            }
+        } finally {
+            fs.rmSync(root, {recursive: true, force: true});
+        }
+    });
+
     it("wraps an output failure with an actionable destination recovery and does not announce success", async () => {
         const writeFile = jest.fn(() => {
             throw new Error("EACCES");
@@ -457,6 +522,25 @@ describe("ReportCommand", () => {
             .rejects.toThrow(/Could not write report to "locked\/report\.md".*existing writable directory/);
         expect(logSpy).not.toHaveBeenCalled();
         logSpy.mockRestore();
+    });
+
+    it("names an unavailable output parent instead of leaking the staging directory", async () => {
+        const writeFile = jest.fn(() => {
+            throw Object.assign(new Error("ENOENT: no such file or directory, mkdtemp '/proc/.pokie-report-XXXXXX'"), {code: "ENOENT"});
+        });
+        const command = new ReportCommand(createStubReadFile({"sim.json": JSON.stringify(report)}), writeFile);
+        const logSpy = jest.spyOn(console, "log").mockImplementation(() => undefined);
+
+        await expect(command.run(["sim.json", "--out", "/proc/report.md"]))
+            .rejects.toThrow('Could not create "/proc/report.md" because its parent folder is missing or cannot hold a temporary file.');
+        expect(logSpy).not.toHaveBeenCalled();
+        logSpy.mockRestore();
+    });
+
+    it("rejects an unsupported report schema before rendering", async () => {
+        const command = new ReportCommand(createStubReadFile({"sim.json": JSON.stringify({...report, schemaVersion: 999})}));
+
+        await expect(command.run(["sim.json"])).rejects.toThrow(/unsupported simulation report schemaVersion 999/);
     });
 
     it("refuses to write a report over its own input JSON", async () => {
@@ -665,6 +749,25 @@ describe("ReportCommand outcome-source project routing", () => {
         }
     });
 
+    it.each(["outcomeLibrary", "stakeAdapter"] as const)("refuses to replace an existing file inside a %s source", async type => {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), "report-source-guard-"));
+        const index = path.join(root, "index.json");
+        fs.writeFileSync(index, "{}");
+        const analyze = jest.fn();
+        const project = {...outcomeLibraryProject, rootPath: root, type, capabilities: PROJECT_TYPE_CAPABILITIES[type]};
+        const command = new ReportCommand(createStubReadFile({}), undefined, undefined, stubProjectResolver(project), {analyze});
+
+        try {
+            await expect(command.run([root, "--format", "html", "--out", index])).rejects.toThrow(
+                /because it would replace an existing file inside source/,
+            );
+            expect(analyze).not.toHaveBeenCalled();
+            expect(fs.readFileSync(index, "utf8")).toBe("{}");
+        } finally {
+            fs.rmSync(root, {recursive: true, force: true});
+        }
+    });
+
     it('renders a canonical-reader-backed exact analysis, with limitations, for a resolved "outcomeLibrary" project', async () => {
         const report: OutcomeSourceProjectReport = {
             rootPath: "/libraries/base",
@@ -691,6 +794,93 @@ describe("ReportCommand outcome-source project routing", () => {
         expect(printed).toContain("never re-derives the game model that produced these outcomes");
         expect(printed).toContain("| base | 95.50% | 25.00% | 0.3162 |");
 
+        logSpy.mockRestore();
+    });
+
+    it("escapes authored HTML in Outcome Source Markdown diagnostics and mode names", async () => {
+        const report: OutcomeSourceProjectReport = {
+            rootPath: "/libraries/<script>root</script>",
+            descriptor: {kind: "native", streaming: true, limitations: ["never re-derives the game model", "<b>authored limitation</b>"]},
+            issues: [{severity: "error", code: "outcome-library-folder-mode-name-invalid", message: 'index.json\'s modeName ("<img src=x onerror=alert(3)>") is invalid.'}],
+            modes: [
+                {
+                    modeName: "<img src=x>",
+                    analysis: {totalWeight: 10, rtp: 0.5, hitFrequency: 0.25, zeroWinFrequency: 0.75, variance: 0.1, standardDeviation: 0.3162, maxWin: 5, maxWinProbability: 0.1, payoutDistribution: []},
+                    generator: {strategy: "exact", algorithm: "a", totalOutcomeSpaceSize: 10, sampledRawCount: 10, maxExactOutcomeSpaceSize: 10, pokieVersion: "2.0.0", game: {id: "g", name: "G", version: "1.0.0"}, generatedAt: "2026-01-01T00:00:00.000Z", sourceFeatures: ["<img src=feature>"]},
+                },
+            ],
+        };
+        const command = new ReportCommand(
+            createStubReadFile({}),
+            undefined,
+            undefined,
+            stubProjectResolver(outcomeLibraryProject),
+            stubAnalyzer(report),
+        );
+        const logSpy = jest.spyOn(console, "log").mockImplementation(() => undefined);
+
+        await command.run(["/libraries/base", "--format", "markdown"]);
+
+        const printed = logSpy.mock.calls.map((call) => call[0]).join("\n");
+        expect(printed).toContain("&lt;img src=x onerror=alert(3)&gt;");
+        expect(printed).toContain("&lt;b&gt;authored limitation&lt;/b&gt;");
+        expect(printed).toContain("&lt;img src=x&gt;");
+        expect(printed).toContain("&lt;script&gt;root&lt;/script&gt;");
+        expect(printed).not.toContain("<img src=x onerror=alert(3)>");
+        expect(printed).not.toContain("<b>authored limitation</b>");
+        expect(printed).not.toContain("<img src=x>");
+        expect(printed).not.toContain("<script>root</script>");
+        logSpy.mockRestore();
+    });
+
+    it.each(["markdown", "html"] as const)("treats a malformed stored analysis as unavailable in %s reports", async format => {
+        const report = {
+            rootPath: "/libraries/base",
+            descriptor: {kind: "native", streaming: true, limitations: []},
+            issues: [],
+            modes: [{modeName: "base", analysis: [] as never}],
+        } as OutcomeSourceProjectReport;
+        const command = new ReportCommand(
+            createStubReadFile({}),
+            undefined,
+            undefined,
+            stubProjectResolver(outcomeLibraryProject),
+            stubAnalyzer(report),
+        );
+        const logSpy = jest.spyOn(console, "log").mockImplementation(() => undefined);
+
+        await command.run(["/libraries/base", "--format", format]);
+
+        const printed = logSpy.mock.calls.map((call) => call[0]).join("\n");
+        expect(printed).toContain("analysis unavailable");
+        expect(printed).not.toContain("toFixed");
+        logSpy.mockRestore();
+    });
+
+    it("treats a malformed nested payout distribution as unavailable", async () => {
+        const report = {
+            rootPath: "/libraries/base",
+            descriptor: {kind: "native", streaming: true, limitations: []},
+            issues: [],
+            modes: [{
+                modeName: "base",
+                analysis: {rtp: 0.5, hitFrequency: 0.25, zeroWinFrequency: 0.75, variance: 0.1, standardDeviation: 0.3162, maxWin: 5, maxWinProbability: 0.1, payoutDistribution: null},
+            }],
+        } as unknown as OutcomeSourceProjectReport;
+        const command = new ReportCommand(
+            createStubReadFile({}),
+            undefined,
+            undefined,
+            stubProjectResolver(outcomeLibraryProject),
+            stubAnalyzer(report),
+        );
+        const logSpy = jest.spyOn(console, "log").mockImplementation(() => undefined);
+
+        await command.run(["/libraries/base", "--format", "markdown"]);
+
+        const printed = logSpy.mock.calls.map((call) => call[0]).join("\n");
+        expect(printed).toContain("analysis unavailable");
+        expect(printed).toContain("invalid payoutDistribution");
         logSpy.mockRestore();
     });
 
