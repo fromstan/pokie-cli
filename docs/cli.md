@@ -1675,7 +1675,7 @@ Options:
 - `--out <file>` — where to write the commitment JSON. Optional; the commitment is always printed to stdout
  either way. If `<file>` already exists, the command fails with a usage error unless `--overwrite` is also given
  (the same explicit-override convention `--overwrite` uses on `commit`/`reveal` below).
-- `--overwrite` — allow `--out` to replace an existing file.
+- `--overwrite` — allow `--out` to replace an existing output file. It never replaces the server seed input.
 
 Exit code is non-zero (and nothing is written) if `serverSeed.txt` is empty/unreadable or a custom `issuedAt`
 would be invalid.
@@ -1703,7 +1703,7 @@ Options:
 - `--mode <modeName>` — **required.** Which mode's own index to pin `libraryId`/`libraryHash` from.
 - `--out <file>` — where to write the commitment JSON. Optional; always printed to stdout either way. Same
  `--overwrite` convention as `seed-commit` above.
-- `--overwrite` — allow `--out` to replace an existing file.
+- `--overwrite` — allow `--out` to replace an existing output file. It never replaces the commitment input or an existing file inside `--source`.
 
 Exit code is non-zero (and nothing is written) if `<serverSeedCommitment.json>` doesn't parse or doesn't itself
 validate, `--mode <modeName>` isn't present in `--source <folder>`, or any of `--client-seed`/`--nonce` is
@@ -1729,7 +1729,7 @@ Options:
 - `--source <folder>` — **required.** The live Outcome Library Folder the round is drawn from.
 - `--out <file>` — where to write the proof JSON. Optional; always printed to stdout either way. Same
  `--overwrite` convention as `seed-commit`/`commit` above.
-- `--overwrite` — allow `--out` to replace an existing file.
+- `--overwrite` — allow `--out` to replace an existing output file. It never replaces the commitment/server-seed inputs or an existing file inside `--source`.
 
 Exit code is non-zero (and nothing is written) if `<commitment.json>` doesn't parse or doesn't itself validate,
 the revealed `serverSeed` doesn't hash to the commitment's own `serverSeedHash`, or the live mode index no longer

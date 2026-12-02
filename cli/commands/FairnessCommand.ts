@@ -20,6 +20,7 @@ import {
 import {CliCommandHandling} from "../CliCommandHandling.js";
 import {assertDeclaredOutcomeLibraryMode} from "./internal/assertDeclaredOutcomeLibraryMode.js";
 import {assertDestinationIsAFile} from "./internal/assertDestinationIsAFile.js";
+import {canonicalPlannedPath} from "./internal/canonicalPlannedPath.js";
 import {CommanderErrorMessages, createCommanderCliCommand, isCommanderHelpDisplay, translateCommanderError} from "./internal/CommanderCliAdapter.js";
 import {normalizeServerSeedFileContents} from "./internal/normalizeServerSeedFileContents.js";
 import {parseCanonicalNonNegativeInteger} from "./internal/parseCanonicalNonNegativeInteger.js";
@@ -352,6 +353,7 @@ export class FairnessCommand implements CliCommandHandling {
     }
 
     private runSeedCommit(options: SeedCommitOptions): number {
+        this.assertOutputIsNotInput(options.out, [options.serverSeedPath]);
         const serverSeed = this.readServerSeedFile(options.serverSeedPath);
 
         const commitment = this.computeServerSeedCommitment({serverSeed});
@@ -360,6 +362,8 @@ export class FairnessCommand implements CliCommandHandling {
     }
 
     private async runCommit(options: CommitOptions): Promise<number> {
+        this.assertOutputIsNotInput(options.out, [options.serverSeedCommitmentPath]);
+        this.assertOutputOutsideSource(options.out, options.sourceLibraryDir);
         const serverSeedCommitment = readJsonFileWithContext<FairnessServerSeedCommitment>(
             this.loadJson,
             options.serverSeedCommitmentPath,
@@ -394,6 +398,8 @@ export class FairnessCommand implements CliCommandHandling {
     }
 
     private async runReveal(options: RevealOptions): Promise<number> {
+        this.assertOutputIsNotInput(options.out, [options.commitmentPath, options.serverSeedPath]);
+        this.assertOutputOutsideSource(options.out, options.sourceLibraryDir);
         const commitment = readJsonFileWithContext<FairnessCommitment>(
             this.loadJson,
             options.commitmentPath,
@@ -428,6 +434,29 @@ export class FairnessCommand implements CliCommandHandling {
         }
 
         return 0;
+    }
+
+    private assertOutputIsNotInput(out: string | undefined, inputs: string[]): void {
+        if (out === undefined) return;
+        const outputPath = canonicalPlannedPath(out);
+        for (const input of inputs) {
+            if (canonicalPlannedPath(input) === outputPath) {
+                throw new Error(`Cannot write "${out}" because it is also an input file. Choose a different --out path.`);
+            }
+        }
+    }
+
+    private assertOutputOutsideSource(out: string | undefined, sourceDirectory: string): void {
+        if (out === undefined || !fs.existsSync(out)) return;
+        const sourceRoot = canonicalPlannedPath(sourceDirectory);
+        const outputPath = canonicalPlannedPath(out);
+        const relative = path.relative(sourceRoot, outputPath);
+        if (relative === "" || (!relative.startsWith(".." + path.sep) && relative !== ".." && !path.isAbsolute(relative))) {
+            throw new Error(
+                `Cannot write "${out}" because it would replace an existing file inside source "${sourceDirectory}". ` +
+                    "Choose a different --out path.",
+            );
+        }
     }
 
     // Shared by seed-commit/commit/reveal: refuses to silently replace an existing --out file (same

@@ -77,6 +77,43 @@ describe("FairnessCommand --out diagnostics", () => {
         }
     });
 
+    it("refuses to replace the server seed with its own commitment", async () => {
+        const seed = path.join(workDir, "server-seed.txt");
+        fs.writeFileSync(seed, "correct horse battery staple");
+
+        await expect(
+            new FairnessCommand().run(["seed-commit", seed, "--out", seed, "--overwrite"]),
+        ).rejects.toThrow(`Cannot write "${seed}" because it is also an input file.`);
+        expect(fs.readFileSync(seed, "utf8")).toBe("correct horse battery staple");
+    });
+
+    it.each(["commit", "reveal"] as const)("refuses to overwrite an input commitment during %s", async verb => {
+        const commitment = path.join(workDir, "commitment.json");
+        const serverSeed = path.join(workDir, "server-seed.txt");
+        fs.writeFileSync(serverSeed, "correct horse battery staple");
+        const args =
+            verb === "commit"
+                ? ["commit", commitment, "--client-seed", "x", "--nonce", "0", "--source", workDir, "--mode", "base", "--out", commitment, "--overwrite"]
+                : ["reveal", commitment, "--server-seed", serverSeed, "--source", workDir, "--out", serverSeed, "--overwrite"];
+
+        await expect(new FairnessCommand().run(args)).rejects.toThrow(/because it is also an input file/);
+    });
+
+    it("refuses to replace an existing file inside the outcome-library source", async () => {
+        const source = path.join(workDir, "library");
+        fs.mkdirSync(source);
+        const index = path.join(source, "index.json");
+        fs.writeFileSync(index, "{}");
+
+        await expect(
+            new FairnessCommand().run([
+                "commit", "missing.json", "--client-seed", "x", "--nonce", "0",
+                "--source", source, "--mode", "base", "--out", index, "--overwrite",
+            ]),
+        ).rejects.toThrow(/would replace an existing file inside source/);
+        expect(fs.readFileSync(index, "utf8")).toBe("{}");
+    });
+
     it("rejects a directory server seed file with a clear message", async () => {
         const seed = path.join(workDir, "seed-directory");
         fs.mkdirSync(seed);
