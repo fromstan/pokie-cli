@@ -27,6 +27,7 @@ import {describeOutputDestinationError} from "../internal/describeOutputDestinat
 import {assertDestinationIsAFile} from "./internal/assertDestinationIsAFile.js";
 import {assertSupportedSimulationReport} from "./internal/assertSupportedSimulationReport.js";
 import {canonicalPlannedPath} from "./internal/canonicalPlannedPath.js";
+import {escapeMarkdownRawHtml} from "./internal/escapeMarkdownRawHtml.js";
 import {createCommanderCliCommand, isCommanderHelpDisplay, translateCommanderError} from "./internal/CommanderCliAdapter.js";
 import {parseNonEmptyPathOption} from "./internal/parseNonEmptyPathOption.js";
 import {isSimulationReport as isCoreSimulationReport} from "./internal/isSimulationReport.js";
@@ -221,6 +222,7 @@ export class ReportCommand implements CliCommandHandling {
             const renderer = this.renderers[format];
             const renderingOptions = format === "markdown" ? {includeTechnicalAppendix: details ?? false} : undefined;
             rendered = isSimulationReportSet(parsed) ? this.renderSet(renderer, parsed, renderingOptions) : renderer.render(parsed, renderingOptions);
+            if (format === "markdown") rendered = escapeMarkdownRawHtml(rendered);
         }
         this.emit(rendered, out, format === "json", quiet ?? false, format);
     }

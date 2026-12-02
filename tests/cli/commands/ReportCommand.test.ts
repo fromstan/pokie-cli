@@ -230,6 +230,19 @@ describe("ReportCommand", () => {
         await expect(command.run(["broken.json"])).rejects.toThrow(/"broken\.json" is not valid JSON/);
     });
 
+    it("escapes authored HTML in simulation Markdown", async () => {
+        const malicious = {...report, game: {...report.game, name: "<img src=x onerror=alert(1)>"}};
+        const command = new ReportCommand(createStubReadFile({"evil.json": JSON.stringify(malicious)}));
+        const logSpy = jest.spyOn(console, "log").mockImplementation(() => undefined);
+
+        await command.run(["evil.json"]);
+
+        const printed = logSpy.mock.calls.map((call) => call[0]).join("\n");
+        expect(printed).toContain("# Simulation Report: &lt;img src=x onerror=alert(1)&gt;");
+        expect(printed).not.toContain("# Simulation Report: <img src=x onerror=alert(1)>");
+        logSpy.mockRestore();
+    });
+
     it("throws a clear error when the JSON does not look like a simulation report", async () => {
         const command = new ReportCommand(createStubReadFile({"other.json": JSON.stringify({foo: "bar"})}));
 
