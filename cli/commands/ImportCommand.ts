@@ -72,6 +72,11 @@ export class ImportCommand implements CliCommandHandling {
     }
 
     private async delegate(options: ImportOptions): Promise<number> {
+        // Reject symlinked exchange files before the resolver reads a manifest or workbook through them.
+        assertNoSymlinkedExchangeFiles(
+            options.input,
+            path.extname(options.input).toLowerCase() === ".xlsx" ? "PAR workbook" : "Stake Engine export",
+        );
         const source = await this.resolveProject.resolve(options.input);
         if (source?.type === "wasm") {
             // The generic import's workbook branch is the only import operation
@@ -84,10 +89,6 @@ export class ImportCommand implements CliCommandHandling {
         if (source === undefined || (source.type !== "parWorkbook" && source.type !== "stakeAdapter")) {
             throw new Error(`"${options.input}" is not a recognized PAR workbook or POKIE-produced Stake Engine export. ${USAGE}`);
         }
-        assertNoSymlinkedExchangeFiles(
-            source.rootPath,
-            source.type === "parWorkbook" ? "PAR workbook" : "Stake Engine export",
-        );
         // Import owns an explicit planner operation rather than reusing a
         // same-kind build plan as a guard.  PAR creates a Blueprint and Stake
         // creates an Outcome Library; neither operation advertises a reverse

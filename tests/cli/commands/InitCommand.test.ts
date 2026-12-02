@@ -381,6 +381,24 @@ describe("InitCommand", () => {
         }
     });
 
+    it("does not follow a dangling .gitignore symlink", async () => {
+        const directory = fs.mkdtempSync(path.join(os.tmpdir(), "pokie-init-gitignore-link-"));
+        const externalDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "pokie-init-gitignore-target-"));
+        const target = path.join(externalDirectory, "outside-ignore");
+        const link = path.join(directory, ".gitignore");
+        fs.symlinkSync(target, link);
+        const {command} = createCommand();
+
+        try {
+            expect(await command.run([directory, "--no-prepare"])).toBe(0);
+            expect(fs.lstatSync(link).isSymbolicLink()).toBe(true);
+            expect(fs.existsSync(target)).toBe(false);
+        } finally {
+            fs.rmSync(directory, {recursive: true, force: true});
+            fs.rmSync(externalDirectory, {recursive: true, force: true});
+        }
+    });
+
     it("warns when an existing project declares a non-npm package manager", async () => {
         const directory = fs.mkdtempSync(path.join(os.tmpdir(), "pokie-init-package-manager-"));
         fs.writeFileSync(path.join(directory, "package.json"), JSON.stringify({name: "pnpm-app", version: "1.0.0", packageManager: "pnpm@9.15.0"}));

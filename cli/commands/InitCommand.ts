@@ -20,6 +20,7 @@ import {
 import {CliCommandHandling} from "../CliCommandHandling.js";
 import {createCommanderCliCommand, isCommanderHelpDisplay, translateCommanderError} from "./internal/CommanderCliAdapter.js";
 import {isValidNpmPackageName, isValidSemver} from "./internal/packageMetadataValidation.js";
+import {pathEntryExists} from "./internal/pathEntryExists.js";
 import {quoteShellArgument} from "./internal/quoteShellArgument.js";
 
 const USAGE =
@@ -423,10 +424,12 @@ export class InitCommand implements CliCommandHandling {
         // The scaffold has generated dependency/build trees of its own; keep a fresh repository from
         // committing them by default. Never overwrite the caller's existing ignore policy.
         const gitignorePath = path.join(projectRoot, ".gitignore");
-        if (fs.existsSync(projectRoot) && !fs.existsSync(gitignorePath)) {
+        if (fs.existsSync(projectRoot) && !pathEntryExists(gitignorePath)) {
             fs.writeFileSync(gitignorePath, "node_modules/\ndist/\n", "utf-8");
             scaffold.createdFiles.push(".gitignore");
             console.log("  created  .gitignore");
+        } else if (fs.existsSync(projectRoot) && pathEntryExists(gitignorePath)) {
+            console.log("  skipped  .gitignore (already exists)");
         }
 
         if (!parsed.prepare) {
