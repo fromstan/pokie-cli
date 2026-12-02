@@ -3963,8 +3963,11 @@ client, even for a load/validation failure.
  correct `Content-Type` per format (`application/json`, `text/markdown`, `text/html`, each `charset=utf-8`) and
  `Content-Disposition: attachment; filename="..."` with a filename built from the game id/version and simulation
  id (sanitized — any character outside `[a-zA-Z0-9._-]` is replaced, so this is safe regardless of what a game's
- id/version happen to contain). `400 {"error": "..."}` for a missing/invalid `format`; the same `404`/`409` cases
- as the JSON endpoint above otherwise.
+ id/version happen to contain). `400 {"error": "..."}` for a missing/invalid `format`. Unlike the JSON detail
+ endpoint above, a **completed** report download is resolved by its unguessable id rather than the currently
+ opened project, so a link from a tab that has since switched projects keeps working. A queued/running/failed/
+ cancelled job from another project is reported exactly like an unknown id (`404`), never with its status; a
+ same-project job that is not ready still returns `409` naming that status.
 - `POST /api/project/replays` `{"round": number, "seed"?: string}` — starts a replay for the active project and
  returns immediately (`202`) with the new job in `"queued"` status; the replay itself runs in the background,
  never blocking this request. `400 {"error": "..."}` for an invalid `round` (missing, not an integer, less than 1,
@@ -3997,9 +4000,10 @@ client, even for a load/validation failure.
 - `GET /api/project/replays/:id/download` — the completed job's `ReplayDescriptor` as a downloadable JSON file:
  `Content-Type: application/json; charset=utf-8` and `Content-Disposition: attachment; filename="..."` with a
  filename built from the game id/version and replay id (sanitized the same way as Reports' download filenames).
- `404 {"error": "..."}` for an unknown id or one belonging to a different project; `409 {"error": "..."}` if the
- replay hasn't completed yet (still queued/running) or completed without a descriptor (failed/cancelled) — the
- message names which.
+ Unlike the detail endpoint, a **completed** replay download is resolved by its unguessable id rather than the
+ currently opened project, so a link from a tab that has since switched projects keeps working. A queued/running/
+ failed/cancelled replay from another project is reported exactly like an unknown id (`404`); a same-project job
+ that is not ready returns `409` naming that status.
 - `POST /api/project/replays/inspect-artifact` `{"round": number, "seed"?: string, "artifact"?: unknown}` — the
  Replay tab's own "Saved round" Find/Load steps validating a pasted round record JSON before attempting a
  reproduction: applies the exact same `round`/`seed` validation `POST /api/project/replays` itself applies (so
@@ -4252,7 +4256,10 @@ without running a writer. After receiving its ID, the client sends either
 `POST /api/project/build/build/:id/activate` to allow execution. Activation is idempotent and
 project-scoped. Cancelling an unactivated job, closing its project or shutting down Studio settles
 it without publication. Destination controls stay locked until terminal cleanup. Direct build API
-callers that omit `deferExecution` retain the immediate execution interface.
+callers that omit `deferExecution` retain the immediate execution interface. A completed single-file
+artifact download resolves by its unguessable job id rather than the active project, so a link from a
+tab that has since switched projects keeps working; a non-completed job id from another project is
+reported exactly like an unknown id.
 
 
 Declared structural fidelity and bounded seeded comparisons do not prove arbitrary TypeScript

@@ -339,16 +339,24 @@ export class StudioReplayExecutionService {
     // another project's live or failed job state. "not-ready" covers every status other than "completed"
     // — a failed/cancelled replay has no descriptor to download, same as a failed/cancelled simulation
     // having no report.
-    public getDownload(id: string): GetReplayDownloadResult {
+    public getDownload(id: string, projectRoot?: string): GetReplayDownloadResult {
+        const currentProject = projectRoot === undefined ? undefined : canonicalStudioProjectIdentity(projectRoot);
         const record = this.repository.get(id);
         if (record !== undefined) {
-            if (record.status !== "completed" || this.activeExecutions.has(id) || !record.descriptor) return {status: "not-ready", jobStatus: record.status};
+            const otherProject = currentProject !== undefined && record.projectRoot !== currentProject;
+            if (record.status !== "completed" || this.activeExecutions.has(id) || !record.descriptor) {
+                return otherProject ? {status: "not-found"} : {status: "not-ready", jobStatus: record.status};
+            }
             return {status: "ok", descriptor: record.descriptor};
         }
         const job = this.jobService?.list().find((candidate) => candidate.id === id && candidate.operation === "replay");
         if (job === undefined) return {status: "not-found"};
+        const otherProject = currentProject !== undefined && canonicalStudioProjectIdentity(job.projectId) !== currentProject;
         const descriptor = descriptorFromDurableDetail(job);
-        return job.status !== "completed" || descriptor === undefined ? {status: "not-ready", jobStatus: job.status} : {status: "ok", descriptor};
+        if (job.status !== "completed" || descriptor === undefined) {
+            return otherProject ? {status: "not-found"} : {status: "not-ready", jobStatus: job.status};
+        }
+        return {status: "ok", descriptor};
     }
 
     /**

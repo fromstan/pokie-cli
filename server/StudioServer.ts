@@ -4203,7 +4203,7 @@ export class StudioServer implements StudioServerHandling {
                 this.sendJson(res, 405, {error: "Method not allowed."});
                 return Promise.resolve();
             }
-            this.handleArtifactBuildDownload(res, id);
+            this.handleArtifactBuildDownload(res, id, this.currentContext.projectRoot);
             return Promise.resolve();
         }
         if ((action !== undefined && method !== "POST") || (action === undefined && method !== "GET")) {
@@ -4222,8 +4222,8 @@ export class StudioServer implements StudioServerHandling {
         return Promise.resolve();
     }
 
-    private handleArtifactBuildDownload(res: ServerResponse, id: string): void {
-        const result = this.artifactBuildService.getDownload(id);
+    private handleArtifactBuildDownload(res: ServerResponse, id: string, projectRoot: string): void {
+        const result = this.artifactBuildService.getDownload(id, projectRoot);
         if (result.status === "not-found") {
             this.sendJson(res, 404, {error: `Unknown build job "${id}".`});
             return;
@@ -4339,7 +4339,7 @@ export class StudioServer implements StudioServerHandling {
             this.sendJson(res, 400, {error: '"format" must be one of "json", "markdown", "html".'});
             return;
         }
-        const result = this.simulationService.getDownload(id);
+        const result = this.simulationService.getDownload(id, this.currentContext.projectRoot);
         if (result.status === "not-found") {
             this.sendJson(res, 404, {error: `Unknown report id "${id}".`});
             return;
@@ -4634,7 +4634,7 @@ export class StudioServer implements StudioServerHandling {
             this.sendJson(res, 409, {error: "No active project."});
             return;
         }
-        const result = this.replayService.getDownload(id);
+        const result = this.replayService.getDownload(id, this.currentContext.projectRoot);
         if (result.status === "not-found") {
             this.sendJson(res, 404, {error: `Unknown replay id "${id}".`});
             return;

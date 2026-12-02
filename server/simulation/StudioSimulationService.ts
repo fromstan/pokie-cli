@@ -350,10 +350,14 @@ export class StudioSimulationService {
     // simulation), so the download route resolves it by its unguessable id instead of the currently
     // opened project. Listing and status polling remain project-scoped; this method deliberately exposes
     // only a completed report, never another project's live or failed job state.
-    public getDownload(id: string): GetSimulationReportDownloadResult {
+    public getDownload(id: string, projectRoot?: string): GetSimulationReportDownloadResult {
+        const currentProject = projectRoot === undefined ? undefined : canonicalStudioProjectIdentity(projectRoot);
         const record = this.repository.get(id);
         if (record !== undefined) {
-            if (record.status !== "completed" || this.activeExecutions.has(id) || !record.report) return {status: "not-ready", jobStatus: record.status};
+            const otherProject = currentProject !== undefined && record.projectRoot !== currentProject;
+            if (record.status !== "completed" || this.activeExecutions.has(id) || !record.report) {
+                return otherProject ? {status: "not-found"} : {status: "not-ready", jobStatus: record.status};
+            }
             return {
                 status: "ok",
                 report: record.report,
@@ -364,8 +368,11 @@ export class StudioSimulationService {
         }
         const job = this.jobService?.list().find((candidate) => candidate.id === id && candidate.operation === "simulation");
         if (job === undefined) return {status: "not-found"};
+        const otherProject = currentProject !== undefined && canonicalStudioProjectIdentity(job.projectId) !== currentProject;
         const report = reportFromDurableDetail(job);
-        if (job.status !== "completed" || report === undefined) return {status: "not-ready", jobStatus: job.status};
+        if (job.status !== "completed" || report === undefined) {
+            return otherProject ? {status: "not-found"} : {status: "not-ready", jobStatus: job.status};
+        }
         return {
             status: "ok",
             report,
