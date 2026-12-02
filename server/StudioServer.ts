@@ -2098,6 +2098,13 @@ export class StudioServer implements StudioServerHandling {
             return;
         }
         const result = await this.projectRegistrationService.relocate(validated.location, validated.newLocation);
+        if (result.status === "conflict") {
+            this.sendJson(res, 409, {
+                error: `"${result.path}" is already registered as "${result.entry.name}". Remove that entry first or choose a different location.`,
+                existing: result.entry,
+            });
+            return;
+        }
         if (result.status === "ok") {
             const relocatedLocation = this.canonicalPathIdentity(result.entry.location);
             // Registry relocation is an explicit "this is the same Project, now here" repair. Retained
