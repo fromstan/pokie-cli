@@ -24,7 +24,7 @@
     "scripts": {
         "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.client.json",
         "build": "shx rm -rf dist && tsc -p tsconfig.json && npm run build-client && shx chmod +x dist/cli/pokie.js",
-        "build-client": "tsc -p tsconfig.client.json && shx cp cli/client/index.html cli/client/style.css dist/cli/client/",
+        "build-client": "tsc -p tsconfig.client.json && shx mkdir -p dist/cli/client/vendor/pokie-core/client && shx cp -r node_modules/@fromstan/pokie-core/dist/esm/client/player dist/cli/client/vendor/pokie-core/client/ && shx cp cli/client/index.html cli/client/style.css dist/cli/client/",
         "test": "NODE_OPTIONS=--experimental-vm-modules jest --runInBand",
         "prepack": "npm run build"
     },
