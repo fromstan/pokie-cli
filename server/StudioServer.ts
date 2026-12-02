@@ -147,6 +147,7 @@ import {validatePlaySpinRequest, PlaySpinRequestInput} from "./runtime/validateP
 import {validatePlayFindSymbolWinRequest, PlayFindSymbolWinRequestInput} from "./runtime/validatePlayFindSymbolWinRequest.js";
 import {validatePlayScenarioRequest, PlayScenarioRequestInput} from "./runtime/validatePlayScenarioRequest.js";
 import {buildSimulationReportDownload, isReportDownloadFormat} from "@fromstan/pokie-core";
+import {escapeMarkdownRawHtml} from "../cli/commands/internal/escapeMarkdownRawHtml.js";
 import {StudioSimulationService} from "./simulation/StudioSimulationService.js";
 import type {StudioSimulationReportDetail} from "./simulation/StudioSimulationJobView.js";
 import type {StudioSimulationStatus} from "./simulation/StudioSimulationStatus.js";
@@ -4378,11 +4379,15 @@ export class StudioServer implements StudioServerHandling {
         }
 
         const download = buildSimulationReportDownload(result.report, id, format, exactReference);
+        // Core renderers emit trusted Markdown but pass authored fields (game name, warnings, seeds)
+        // through verbatim. A downloaded .md is normally opened by a Markdown viewer, so escape raw
+        // HTML exactly like the CLI's terminal report path before serving the attachment.
+        const body = format === "markdown" ? escapeMarkdownRawHtml(download.body) : download.body;
         res.writeHead(200, {
             "Content-Type": download.contentType,
             "Content-Disposition": `attachment; filename="${download.filename}"`,
         });
-        res.end(download.body);
+        res.end(body);
     }
 
     private describeReportNotReady(id: string, jobStatus: StudioSimulationStatus): string {

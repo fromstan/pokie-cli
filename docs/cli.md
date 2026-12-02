@@ -928,7 +928,12 @@ still hash differently.
 Every field above is checked before anything is generated: `info.id`/`name`/`version` must be non-empty
 strings. A `tsPackage` build additionally requires `info.id` to be a valid npm package name (lowercase letters,
 digits, `.`, `_`, `-`, optionally `@scope/name`) and `info.version` to be valid semver, because both become
-`package.json` fields; other targets do not impose that npm-specific restriction. `reels`/`rows` must be positive integers; `symbols` must be a non-empty array of unique non-empty
+`package.json` fields; other targets do not impose that npm-specific restriction. `info.id`/`name`/`version` must
+also be single-line values for targets that materialize a generated TypeScript package (`tsPackage`,
+`outcomeLibrary`, `stakeAdapter`): those fields are embedded in one generated header comment, so a line
+terminator would produce a package that cannot be loaded. PAR workbook and WASM builds do not have that
+generated-package boundary and keep accepting the permissive values. `reels`/`rows` must be positive integers;
+`symbols` must be a non-empty array of unique non-empty
 strings; `wilds`/`scatters` must be arrays of unique symbol ids with no overlap between the two; `wilds`/`scatters`/
 `paytable` keys/`reelStrips` symbols/`reelStripGeneration` symbols/`symbolWeights` keys must all reference symbols
 actually listed in `symbols`; `paytable` match-counts must be integers in `2..reels` for line/ways symbols,

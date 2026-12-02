@@ -31,6 +31,26 @@ describe("canonical package extraction CLI", () => {
     const command = () => new BuildCommand("1.3.0");
     const output = () => log.mock.calls.flat().join("\n");
 
+    it("rejects a Blueprint header field with a line break before writing a broken package", async () => {
+        const source = path.join(root, "line-break.blueprint.json");
+        fs.writeFileSync(source, JSON.stringify({
+            info: {id: "line-break", name: "Line\nBreak", version: "1.0.0"},
+            reels: 2,
+            rows: 1,
+            symbols: ["A"],
+            paytable: {A: {2: 1}},
+            reelStrips: [["A"], ["A"]],
+        }));
+
+        for (const target of ["tsPackage", "outcomeLibrary"] as const) {
+            const destination = path.join(root, `out-${target}`);
+            await expect(command().run([source, "--target", target, "--out", destination])).rejects.toThrow(
+                /Blueprint .* cannot produce .*: "info\.name" contains a line break/,
+            );
+            expect(fs.existsSync(destination)).toBe(false);
+        }
+    });
+
     it("refuses a file artifact destination whose suffix POKIE itself cannot reopen", async () => {
         const source = path.join(root, "source.json");
         fs.writeFileSync(source, JSON.stringify({
@@ -74,6 +94,40 @@ describe("canonical package extraction CLI", () => {
         await expect(command.run([
             projectRoot, "--target", "outcomeLibrary", "--sample", "10", "--seed", "x", "--out", path.join(root, "library"),
         ])).rejects.toThrow(/does not support outcome sampling/);
+    });
+
+    it("prints the specific missing-data recovery without repeating the generic diagnostic", async () => {
+        const projectRoot = path.join(root, "library");
+        fs.mkdirSync(projectRoot);
+        const registry = {
+            withRuntimePackageRoot: jest.fn(),
+            preparePlan: jest.fn(() => Promise.resolve({
+                status: "unavailable",
+                source: {type: "outcomeLibrary", rootPath: projectRoot, capabilities: [], provenance: "test", canonicalLocation: projectRoot},
+                target: "parWorkbook",
+                diagnostic: {
+                    code: "missing-data",
+                    message: "An Outcome Library does not preserve the game model required for this target.",
+                    recovery: "Use the original Game Blueprint or POKIE package.",
+                    failedEdge: {from: "outcomeLibrary", to: "parWorkbook"},
+                },
+            })),
+        };
+        const resolveProject = {
+            resolve: () => Promise.resolve({type: "outcomeLibrary", rootPath: projectRoot, capabilities: [], provenance: "test", canonicalLocation: projectRoot}),
+        };
+        const command = new BuildCommand("1.3.0", undefined, undefined, resolveProject as never, registry as never);
+
+        let failure: Error | undefined;
+        try {
+            await command.run([projectRoot, "--target", "parWorkbook", "--out", path.join(root, "out.xlsx")]);
+        } catch (error) {
+            failure = error as Error;
+        }
+
+        expect(failure?.message).toContain(`"${projectRoot}" is a Outcome Library`);
+        expect(failure?.message).toContain("Missing prerequisite: a Game Blueprint or PAR workbook.");
+        expect(failure?.message).not.toContain("An Outcome Library does not preserve the game model required for this target.");
     });
 
     it("rejects --portable when the target is not a TypeScript package", async () => {

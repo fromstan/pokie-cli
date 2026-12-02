@@ -80,7 +80,7 @@ type SimCliOptions = {
     seed?: string;
     workers: number;
     out?: string;
-    format: SimFormat;
+    format?: SimFormat;
     mode?: string;
     minRounds?: number;
     rtpTolerance?: number;
@@ -262,7 +262,7 @@ export class SimCommand implements CliCommandHandling {
             .option("--seed <string>", "seed for a reproducible simulation (WASM default: pokie-wasm-simulation; package default: random)")
             .option(
                 "--workers <number>",
-                `number of parallel worker threads, 1-${MAX_SIMULATION_WORKERS} (default: 1)`,
+                `number of parallel worker threads, 1-${MAX_SIMULATION_WORKERS}`,
                 (value: string): number => {
                     const parsed = Number(value);
                     if (!Number.isInteger(parsed) || parsed < 1 || parsed > MAX_SIMULATION_WORKERS) {
@@ -282,7 +282,6 @@ export class SimCommand implements CliCommandHandling {
                     }
                     return "json";
                 },
-                "summary" as SimFormat,
             )
             .option("--brief", "print headline metrics only; omit per-line/symbol analytics and breakdown sections")
             .option("--quiet", "suppress normal output; requires --out so the report is still available")
@@ -345,7 +344,7 @@ export class SimCommand implements CliCommandHandling {
                     rounds: rawOptions.plays ?? rawOptions.rounds,
                     seed: rawOptions.seed,
                     out: rawOptions.out,
-                    format: rawOptions.format,
+                    format: rawOptions.format ?? "summary",
                     workers: rawOptions.workers,
                     mode: rawOptions.mode,
                     convergence,

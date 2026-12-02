@@ -38,6 +38,7 @@ import {ParCommand} from "./ParCommand.js";
 import {CliCommandHandling} from "../CliCommandHandling.js";
 import {describeOutputDestinationError} from "../internal/describeOutputDestinationError.js";
 import {createCommanderCliCommand, isCommanderHelpDisplay, translateCommanderError} from "./internal/CommanderCliAdapter.js";
+import {describeBlueprintHeaderLineBreak} from "./internal/blueprintHeaderValidation.js";
 import {isValidNpmPackageName, isValidSemver} from "./internal/packageMetadataValidation.js";
 import {parseNonEmptyPathOption} from "./internal/parseNonEmptyPathOption.js";
 import {quoteShellArgument} from "./internal/quoteShellArgument.js";
@@ -296,6 +297,14 @@ export class BuildCommand implements CliCommandHandling {
         const out = options.out ?? this.resolveDestination(project.rootPath, target);
         this.assertFileTargetExtension(target, out);
         this.assertDestinationIsNotASymlink(out);
+        // Only targets that materialize a generated TypeScript package share its header comment
+        // boundary; a Blueprint-to-Blueprint copy, PAR workbook and portable WASM build do not.
+        if (project.type === "blueprint" && (target === "tsPackage" || target === "outcomeLibrary" || target === "stakeAdapter")) {
+            const headerProblem = describeBlueprintHeaderLineBreak(this.loadBlueprint(project.rootPath));
+            if (headerProblem !== undefined) {
+                throw new Error(`Blueprint "${project.rootPath}" cannot produce ${TARGET_LABELS[target]}: ${headerProblem}`);
+            }
+        }
         let conversionPlan;
         try {
             conversionPlan = await this.runWithArtifactLifecycle(async lifecycle => {
@@ -309,7 +318,12 @@ export class BuildCommand implements CliCommandHandling {
                     // describeFormatConversionPlanDiagnostic already expands an unsupported boundary
                     // into "<message> Next: <recovery>"; appending the same pair again printed every WASM
                     // conversion rejection twice.
-                    if (compatibility !== undefined && (compatibility.startsWith(message) || conversionPlan.diagnostic!.code === "missing-capability")) {
+                    if (
+                        compatibility !== undefined &&
+                        (compatibility.startsWith(message) ||
+                            conversionPlan.diagnostic!.code === "missing-capability" ||
+                            conversionPlan.diagnostic!.code === "missing-data")
+                    ) {
                         throw new Error(compatibility);
                     }
                     throw new Error(`${message} Next: ${conversionPlan.diagnostic!.recovery}${compatibility === undefined ? "" : `\n${compatibility}`}`);
