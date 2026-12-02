@@ -35,6 +35,21 @@ describe("assertNoSymlinkedExchangeFiles", () => {
         );
     });
 
+    it("allows a caller-selected directory symlink but still checks its entries", () => {
+        const real = path.join(root, "real-stake");
+        const link = path.join(root, "linked-stake");
+        fs.mkdirSync(real);
+        fs.writeFileSync(path.join(real, "pokie-info.json"), "{}");
+        fs.symlinkSync(real, link);
+
+        expect(() => assertNoSymlinkedExchangeFiles(link, "Stake Engine export")).not.toThrow();
+
+        fs.symlinkSync(path.join(real, "pokie-info.json"), path.join(real, "books_base.jsonl.zst"));
+        expect(() => assertNoSymlinkedExchangeFiles(link, "Stake Engine export")).toThrow(
+            /is a symbolic link inside the Stake Engine export source/,
+        );
+    });
+
     it("accepts regular files, regular directories and missing paths", () => {
         const source = path.join(root, "stake");
         fs.mkdirSync(source);

@@ -301,18 +301,6 @@ export class OptimizeCommand implements CliCommandHandling {
                 message: `--out for a ${project.type} candidate must be a file ending in "${expectedExtension}"; "${out}" does not.`,
             }]);
         }
-        const outputDirectory = path.dirname(out);
-        try {
-            if (!fs.statSync(outputDirectory).isDirectory()) {
-                throw new OptimizationInputError([{path: "out", message: `"${outputDirectory}" is not a folder; choose a folder that exists.`}]);
-            }
-        } catch (error) {
-            if (error instanceof OptimizationInputError) throw error;
-            if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-                throw new OptimizationInputError([{path: "out", message: `The output folder "${outputDirectory}" does not exist; create it or choose another --out path.`}]);
-            }
-            throw error;
-        }
         try {
             const stats = fs.lstatSync(out);
             if (stats.isSymbolicLink()) {

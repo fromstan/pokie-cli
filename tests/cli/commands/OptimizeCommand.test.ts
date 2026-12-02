@@ -108,25 +108,6 @@ describe("OptimizeCommand progress", () => {
         expect(fs.readFileSync(output, "utf8")).toBe("sentinel");
     });
 
-    it("rejects an output folder that does not exist before starting the search", async () => {
-        const blueprintFile = path.join(directory, "game.blueprint.json");
-        fs.writeFileSync(blueprintFile, JSON.stringify({
-            info: {id: "output-slot", name: "Output Slot", version: "0.1.0"},
-            reels: 3, rows: 2, symbols: ["A", "B", "C"],
-            paytable: {A: {"3": 5}, B: {"3": 3}, C: {"3": 1}},
-            reelStrips: [["A", "B", "C"], ["A", "B", "C"], ["A", "B", "C"]],
-            availableBets: [1],
-        }));
-        const policyFile = path.join(directory, "policy.json");
-        fs.writeFileSync(policyFile, JSON.stringify(request));
-        const service = {optimize: jest.fn()} as unknown as ProjectOptimizationService;
-
-        expect(await new OptimizeCommand(service).run([
-            blueprintFile, "--policy", policyFile, "--out", path.join(directory, "missing", "candidate.json"),
-        ])).toBe(3);
-        expect(service.optimize).not.toHaveBeenCalled();
-    });
-
     it("leaves the authored source unchanged when apply selects the existing value", async () => {
         const blueprintFile = path.join(directory, "noop.blueprint.json");
         fs.writeFileSync(blueprintFile, JSON.stringify({

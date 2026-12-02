@@ -117,11 +117,11 @@ export class InspectCommand implements CliCommandHandling {
     private async print(project: PokieProject): Promise<void> {
         const presentation = describeProjectPresentation(project);
         const kind = presentation.kind === "Game Blueprint" ? "Game design (Blueprint)" : presentation.kind;
+        const entryProblem = project.type === "tsPackage" ? this.runtimeEntryProblem(project) : undefined;
         console.log(`Inspecting ${kind} at "${project.rootPath}"\n`);
         console.log(`  kind             ${kind}`);
-        console.log(`  purpose          ${presentation.purpose}`);
+        console.log(`  purpose          ${entryProblem === undefined ? presentation.purpose : "A game package whose declared runtime entry is missing or unbuilt."}`);
 
-        const entryProblem = project.type === "tsPackage" ? this.runtimeEntryProblem(project) : undefined;
         if (entryProblem !== undefined) {
             console.log(`  runtime          unavailable — ${entryProblem}`);
         }

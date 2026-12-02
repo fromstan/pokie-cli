@@ -121,6 +121,7 @@ describe("InspectCommand", () => {
 
             const printed = logSpy.mock.calls.map((call) => call[0]).join("\n");
             expect(printed).toContain('runtime          unavailable — declared entry "./nope.js" does not exist');
+            expect(printed).toContain("declared runtime entry is missing or unbuilt");
             expect(printed).toContain("Runtime actions are hidden until the package can be loaded");
             expect(printed).toContain("Validate the game:");
             expect(printed).not.toContain("pokie sim");

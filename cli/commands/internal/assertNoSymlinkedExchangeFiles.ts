@@ -12,11 +12,21 @@ export function assertNoSymlinkedExchangeFiles(sourcePath: string, label: string
         return;
     }
     if (stats.isSymbolicLink()) {
-        throw new Error(
-            `"${sourcePath}" is a symbolic link. ${label} import reads only regular files; pass the real file path instead.`,
-        );
+        let targetIsDirectory = false;
+        try {
+            targetIsDirectory = fs.statSync(sourcePath).isDirectory();
+        } catch {
+            // A dangling link is not a usable source either; report the link rather than following it.
+        }
+        if (!targetIsDirectory) {
+            throw new Error(
+                `"${sourcePath}" is a symbolic link. ${label} import reads only regular files; pass the real file path instead.`,
+            );
+        }
+        // A caller-selected directory symlink is allowed; its entries are still checked below.
+    } else if (!stats.isDirectory()) {
+        return;
     }
-    if (!stats.isDirectory()) return;
     for (const entry of fs.readdirSync(sourcePath)) {
         const entryPath = path.join(sourcePath, entry);
         let entryStats: fs.Stats;
