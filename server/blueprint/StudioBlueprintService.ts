@@ -809,6 +809,14 @@ export class StudioBlueprintService {
             }
             fs.mkdirSync(path.dirname(destination), {recursive: true});
             fs.copyFileSync(staged, destination);
+            // The staged copy only exists to survive until the authored save publishes it beside the
+            // Blueprint. Once the destination file is written, keeping the temp copy would leak one
+            // image per import for the life of the machine.
+            try {
+                fs.rmSync(staged, {force: true});
+            } catch {
+                // A cleanup failure must not turn a committed Blueprint save into an error.
+            }
             this.stagedArtwork.delete(reference);
             materialized.push(destination);
         }
