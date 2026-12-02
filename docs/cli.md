@@ -58,9 +58,10 @@ Use the same explicit seed for comparisons: run, sim and replay have different W
 (`pokie-wasm-cli`, `pokie-wasm-simulation`, `pokie-wasm-replay`). `replay --round N` plays through N rounds,
 so its cumulative `totalBet`/`totalWin` match `sim --rounds N` with that seed and round record. Repeated replay
 descriptors match after excluding `timestamp` and `durationMs`; repeated run output includes the same draw.
-WASM simulation requires `--workers 1` and does not accept `--mode` or adaptive convergence; WASM replay
-does not accept `--mode`. Omit replay `--out` when parsing stdout as JSON, or read the written JSON file:
-with `--out`, stdout also contains a destination notice.
+WASM simulation requires `--workers 1` and does not support adaptive convergence; components that declare
+bet modes accept `--mode <betModeId|all>`. WASM replay accepts a declared concrete `--mode <betModeId>` but
+not `all`. Omit replay `--out` when parsing stdout as JSON, or read the written JSON file: with `--out`,
+stdout also contains a destination notice.
 
 `npx pokie game.wasm [--no-open] [--host 127.0.0.1] [--port 3200]` opens that build’s Studio Project. Bare `pokie` still opens Home. Explicit `pokie inspect game.wasm` remains the terminal inspection route. Home Open, registered projects and recent projects resolve the same build without creating a TypeScript package. A missing, stale, swapped, malformed, or incompatible sidecar is rejected before executable actions are granted.
 
