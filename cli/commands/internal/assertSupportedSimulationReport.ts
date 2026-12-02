@@ -5,12 +5,13 @@ import type {SimulationReport, SimulationReportSet} from "@fromstan/pokie-core";
 // remain accepted; only explicitly present values are checked.
 const NON_NEGATIVE_METRICS = ["rtp", "hitFrequency", "maxWin", "totalBet", "totalWin", "durationMs", "spinsPerSecond"] as const;
 
-function assertMetrics(value: unknown, source: string, context: string): void {
+function assertMetrics(value: unknown, source: string, context: string, requireSchema: boolean): void {
     if (typeof value !== "object" || value === null || Array.isArray(value)) return;
     const report = value as Record<string, unknown>;
-    if (report.schemaVersion !== undefined && report.schemaVersion !== 1) {
+    if (requireSchema && report.schemaVersion !== 1) {
+        const version = report.schemaVersion === undefined ? "missing" : JSON.stringify(report.schemaVersion);
         throw new Error(
-            `"${source}"${context} uses unsupported simulation report schemaVersion ${JSON.stringify(report.schemaVersion)}; ` +
+            `"${source}"${context} uses unsupported simulation report schemaVersion ${version}; ` +
                 'this POKIE understands version 1. Re-run "pokie sim" with this POKIE version to produce a current report.',
         );
     }
@@ -36,11 +37,15 @@ export function assertSupportedSimulationReport(
     value: SimulationReport | SimulationReportSet | unknown,
     source: string,
 ): void {
-    assertMetrics(value, source, "");
     if (typeof value !== "object" || value === null || Array.isArray(value)) return;
-    const modes = (value as {modes?: unknown}).modes;
-    if (typeof modes !== "object" || modes === null || Array.isArray(modes)) return;
-    for (const [modeName, modeReport] of Object.entries(modes)) {
-        assertMetrics(modeReport, source, ` mode "${modeName}"`);
+    const report = value as Record<string, unknown>;
+    const modes = report.modes;
+    if (typeof modes === "object" && modes !== null && !Array.isArray(modes)) {
+        for (const [modeName, modeReport] of Object.entries(modes)) {
+            assertMetrics(modeReport, source, ` mode "${modeName}"`, true);
+        }
+        return;
     }
+    if (!("schemaVersion" in report || "rounds" in report || "requestedRounds" in report || "rtp" in report)) return;
+    assertMetrics(report, source, "", true);
 }

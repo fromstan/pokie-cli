@@ -2175,7 +2175,9 @@ the `AggregateSimulationRunner`/`ParallelSimulationRunner`/`pokie sim` path.
 ## `pokie report <projectOrSimulationReportJson>`
 
 Renders a JSON report produced by [`pokie sim --out`](#pokie-sim-packageroot) as JSON, a human-readable Markdown
-document, or a complete HTML document. When the path instead resolves to an Outcome Library Folder or Stake connector
+document, or a complete HTML document. Input reports must declare the current `schemaVersion: 1`; a missing or
+unsupported version is rejected instead of being interpreted with current field semantics. When the path instead
+resolves to an Outcome Library Folder or Stake connector
 project, it dispatches to that project's reader and renders the same three formats from that source's
 exact per-mode outcome analysis.
 
@@ -2257,13 +2259,16 @@ Failure modes:
 - An unrecognized `<projectOrSimulationReportJson>` that isn't valid JSON throws `"<path>" is not valid JSON: <reason>`.
 - Valid JSON that doesn't look like a `SimulationReport` or `SimulationReportSet` (missing `game`/`rtp`/`rounds`/...
  or `game`/`modes`/... fields) throws `"<path>" does not look like a pokie sim report...`.
+- A report with a missing or unsupported `schemaVersion` (including legacy reports without one) is rejected with
+ `unsupported simulation report schemaVersion ...` instead of being rendered under current semantics.
 - A `SimulationReportSet` against a renderer without `renderSet()` throws
  `This renderer does not support multi-mode report sets...`.
 
 ## `pokie diff <leftProjectOrReportJson> <rightProjectOrReportJson>`
 
 Compares two JSON reports produced by [`pokie sim --out`](#pokie-sim-packageroot), or two resolved Outcome
-Library folders and/or Stake Engine exports. Simulation reports show sampled runtime metrics and feature/category
+Library folders and/or Stake Engine exports. Input simulation reports must declare `schemaVersion: 1`; a missing or
+unsupported version is rejected. Simulation reports show sampled runtime metrics and feature/category
 breakdowns; outcome sources show their exact per-mode analyses. A simulation report and an outcome
 source cannot be mixed because they do not share one meaningful metric interface.
 
@@ -2638,7 +2643,7 @@ message for normal validation failures.
  schemaVersion: 1;
  project: {
  path: string;
- kind: "package" | "blueprint" | "outcome-library" | "unknown";
+ kind: "package" | "blueprint" | "outcome-library" | "stake-engine" | "wasm" | "par-workbook" | "unknown";
  };
  deep: boolean;
  valid: boolean;

@@ -38,6 +38,7 @@ function resolvingOnly(existing: string): ProjectResolving {
 describe("DiffCommand", () => {
     function simulationReport(): object {
         return {
+            schemaVersion: 1,
             game: {id: "game", name: "Game", version: "0.1.0"},
             requestedRounds: 10,
             rounds: 10,
