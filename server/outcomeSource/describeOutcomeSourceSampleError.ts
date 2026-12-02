@@ -5,7 +5,7 @@
 export function describeOutcomeSourceSampleError(modeName: string, error: unknown): string {
     const code = typeof error === "object" && error !== null && "code" in error ? (error as {code?: unknown}).code : undefined;
     const message = error instanceof Error ? error.message : String(error);
-    if (code === "ENOENT" && message.includes(`index_${modeName}.json`)) {
+    if (message.includes(`index_${modeName}.json`) && (code === "ENOENT" || /ENOENT|no such file|stat .*index_/i.test(message))) {
         return `Mode "${modeName}" is no longer available in this outcome library. Reopen the project to refresh its available modes.`;
     }
     return `Could not draw an outcome from this outcome library: ${message}`;
