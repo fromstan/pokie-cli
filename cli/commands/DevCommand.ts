@@ -25,6 +25,7 @@ import {CliCommandHandling} from "../CliCommandHandling.js";
 import {openBrowser} from "../openBrowser.js";
 import {waitForHealth} from "../waitForHealth.js";
 import {createCommanderCliCommand, isCommanderHelpDisplay, translateCommanderError} from "./internal/CommanderCliAdapter.js";
+import {createLocalDevServerSettlement} from "./internal/createLocalDevServerSettlement.js";
 import {formatHttpHost, formatHttpUrl} from "./internal/formatHttpUrl.js";
 import {parseNonEmptyHostOption} from "./internal/parseNonEmptyHostOption.js";
 import {MAX_PORT_NUMBER, parsePortNumber} from "./internal/parsePortNumber.js";
@@ -158,6 +159,7 @@ export class DevCommand implements CliCommandHandling {
                 settlementGuarantee: "compensation",
                 sessionCapturePolicyMode: "full",
                 pokieVersion: this.pokieVersion,
+                ...createLocalDevServerSettlement(),
             });
             let apiAddress;
             try {

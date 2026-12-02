@@ -2725,6 +2725,12 @@ always runs with the defaults (`InMemorySessionRepository`, `InMemoryWallet`), s
 loses every session; embed `PokieDevServer` directly (see below) to plug in a `FileSessionRepository` or your own
 `WalletPort`.
 
+The local server also bounds what it retains for long feature rounds (for example a free-games round with many
+retriggers): completed reconciliation records are pruned, and historical idempotent retry entries omit their
+replay audit payload. A retried `requestId` still returns the same settled result, and the live request's own
+internal debug response still carries its audit. Embed `PokieDevServer` directly if you need to retain the full
+audit/operation history instead.
+
 Every response — success and error alike — carries permissive CORS headers (`Access-Control-Allow-Origin: *`,
 `Access-Control-Allow-Methods: GET, POST, OPTIONS`, `Access-Control-Allow-Headers: Content-Type`), and `OPTIONS`
 requests get a bare `204`. This is what lets [`pokie client`](#pokie-client-packageroot) (a
@@ -3416,6 +3422,9 @@ POKIE dev server listening on http://127.0.0.1:3000
 POKIE client UI listening on http://127.0.0.1:3100
 This is a local/dev reference setup for a single game package — not a casino backend or RGS.
 ```
+
+The API listener uses the same bounded retry/reconciliation retention as
+[`pokie serve`](#pokie-serve-packageroot).
 
 Options:
 

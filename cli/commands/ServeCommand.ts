@@ -27,6 +27,7 @@ import {CliCommandHandling} from "../CliCommandHandling.js";
 import {createCommanderCliCommand, isCommanderHelpDisplay, translateCommanderError} from "./internal/CommanderCliAdapter.js";
 
 import {assertDeclaredOutcomeLibraryMode} from "./internal/assertDeclaredOutcomeLibraryMode.js";
+import {createLocalDevServerSettlement} from "./internal/createLocalDevServerSettlement.js";
 import {formatHttpUrl} from "./internal/formatHttpUrl.js";
 import {parseNonEmptyHostOption} from "./internal/parseNonEmptyHostOption.js";
 import {MAX_PORT_NUMBER, parsePortNumber} from "./internal/parsePortNumber.js";
@@ -127,7 +128,12 @@ export class ServeCommand implements CliCommandHandling {
         const game = await this.loadRuntimeGame(options.packageRoot);
         let address;
         try {
-            const server = this.createServer(game, {host: options.host, port: options.port, settlementGuarantee: "compensation"});
+            const server = this.createServer(game, {
+                host: options.host,
+                port: options.port,
+                settlementGuarantee: "compensation",
+                ...createLocalDevServerSettlement(),
+            });
             address = await server.start();
             // The listener owns the game only after it is live: its sessions must retain the
             // runtime snapshot, while startup failures below still release it immediately.
