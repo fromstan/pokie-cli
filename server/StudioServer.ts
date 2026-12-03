@@ -937,6 +937,13 @@ export class StudioServer implements StudioServerHandling {
             return;
         }
         if (action === "dismiss" && method === "POST") {
+            // `dismiss()` returns false both for an unknown id and for a still-active job. Keep those
+            // wire outcomes distinct: an unknown id is a 404, while a real active job is a conflict the
+            // user can resolve by cancelling it first.
+            if (this.jobService.get(projectId, id) === undefined) {
+                this.sendJson(res, 404, {error: "Studio job not found."});
+                return;
+            }
             if (!this.jobService.dismiss(projectId, id)) {
                 this.sendJson(res, 409, {error: "Only a finished job can be dismissed from Studio history. Cancel active work first."});
                 return;
