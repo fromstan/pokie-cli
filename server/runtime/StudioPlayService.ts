@@ -340,9 +340,11 @@ export class StudioPlayService {
             true,
             "full",
             this.pokieVersion,
-            // Studio Play is an ephemeral, single-session preview: settle a composite paid round once
-            // instead of forcing one wallet/audit dispatch per free spin.
-            true,
+            // Core's single-settlement composite audit cannot represent a free-games round's zero-stake
+            // subrounds: a fresh composite Play spin of such a round fails audit validation with a
+            // walletPayout mismatch. Use the ordinary per-subround settlement; the preview remains
+            // ephemeral and still returns the same final balance and logical round.
+            false,
         );
 
         const context: PokieGameContext | undefined = seed === undefined ? undefined : {seed};
@@ -719,21 +721,33 @@ export class StudioPlayService {
             if (triggered && pending !== undefined) {
                 // A continuation may not resupply bet/mode: the paid entry already fixed them, and
                 // the spin handler correctly rejects any continuation that tries to change entry
-                // selection or identity.
-                round = await this.spin(
-                    sessionId,
-                    "find-free-games-win",
-                    undefined,
-                    undefined,
-                    {delivery: "composite", continuation: {roundId: pending.roundId, cursor: pending.cursor}},
-                    options.signal,
-                );
-                if (options.signal?.aborted) {
-                    const settled = round.status === "ok" ? round.session : lastSettled;
-                    return {status: "cancelled", ...(settled === undefined ? {} : {session: settled})};
+                // selection or identity. Settle the pending feature through the proven stepwise
+                // endpoint; a composite continuation can be rejected by core's retained-result
+                // identity check before it ever reaches the feature's remaining subrounds.
+                let settling: typeof pending | undefined = pending;
+                let settledSteps = 0;
+                while (settling?.status === "pending") {
+                    if (++settledSteps > 10000) return {status: "error", error: "The free-games round did not finish within its subround limit."};
+                    round = await this.spin(
+                        sessionId,
+                        "find-free-games-win",
+                        undefined,
+                        undefined,
+                        {delivery: "stepwise", continuation: {roundId: settling.roundId, cursor: settling.cursor}},
+                        options.signal,
+                    );
+                    if (options.signal?.aborted) {
+                        const settled = round.status === "ok" ? round.session : lastSettled;
+                        return {status: "cancelled", ...(settled === undefined ? {} : {session: settled})};
+                    }
+                    if (round.status !== "ok") return round;
+                    lastSettled = round.session;
+                    const next = round.session.logicalRound;
+                    if (next?.status === "pending" && next.cursor <= settling.cursor) {
+                        return {status: "error", error: "The free-games round did not advance. Start a new Play session and retry the search."};
+                    }
+                    settling = next;
                 }
-                if (round.status !== "ok") return round;
-                lastSettled = round.session;
             }
             const completed = round.session.logicalRound;
             const artifact = round.session.debug?.artifact;
