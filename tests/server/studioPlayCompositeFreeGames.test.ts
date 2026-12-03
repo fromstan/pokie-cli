@@ -28,10 +28,18 @@ const longBlueprint = {
     mechanics: {freeGames: {scatterSymbol: "K", awardsByCount: {3: 10}, maxFreeGames: 50}},
 };
 
+const neverBlueprint = {
+    ...blueprint,
+    info: {id: "studio-never-free-games", name: "Studio Never Free Games", version: "1.0.0"},
+    reelStrips: [["A"], ["A"], ["A"]],
+    mechanics: {freeGames: {scatterSymbol: "K", awardsByCount: {3: 10}, maxFreeGames: 20}},
+};
+
 describe("Studio Play composite free-games rounds", () => {
     let workDir: string;
     let packageDir: string;
     let longPackageDir: string;
+    let neverPackageDir: string;
 
     async function build(name: string, design: typeof blueprint): Promise<string> {
         const blueprintPath = path.join(workDir, `${name}.blueprint.json`);
@@ -52,6 +60,7 @@ describe("Studio Play composite free-games rounds", () => {
         workDir = fs.mkdtempSync(path.join(os.tmpdir(), "pokie-studio-composite-free-games-"));
         packageDir = await build("package", blueprint);
         longPackageDir = await build("long-package", longBlueprint);
+        neverPackageDir = await build("never-package", neverBlueprint);
     }, 120000);
 
     afterAll(() => {
@@ -121,4 +130,26 @@ describe("Studio Play composite free-games rounds", () => {
         expect(elapsed).toBeLessThan(45000);
         await service.reset();
     }, 60000);
+
+    it("lets cancellation interrupt a scenario search instead of starving the event loop", async () => {
+        const service = new StudioPlayService(undefined, undefined, "test", undefined, undefined, 2000);
+        const created = await service.newSession(neverPackageDir, "cancel-search");
+        expect(created.status).toBe("ok");
+        if (created.status !== "ok") return;
+
+        const controller = new AbortController();
+        let timerFired = false;
+        const timer = setTimeout(() => {
+            timerFired = true;
+            controller.abort();
+        }, 25);
+        const started = Date.now();
+        const result = await service.findFreeGamesWin(created.session.sessionId, {signal: controller.signal});
+        clearTimeout(timer);
+
+        expect(timerFired).toBe(true);
+        expect(result.status).toBe("cancelled");
+        expect(Date.now() - started).toBeLessThan(5000);
+        await service.reset();
+    }, 20000);
 });

@@ -240,6 +240,10 @@ export class StudioPlayService {
     // here is visible from anywhere else that reads this same recorder.
     private readonly roundRecorder: StudioRoundRecorder;
     private readonly loadWasmRuntime: StudioWasmRuntimeLoading;
+    // A scenario search performs real spins back-to-back. Without a host turn between attempts it
+    // starves the HTTP event loop, so the very job listing/Cancel request the UI needs cannot be
+    // answered until the whole search ends. Defaults to a macrotask yield; tests may inject one.
+    private readonly yieldToEventLoop: () => Promise<void>;
 
     private active: ActiveSession | undefined;
     private currentSessionId: string | undefined;
@@ -254,6 +258,7 @@ export class StudioPlayService {
         maxFindScenarioSpins = StudioPlayService.DEFAULT_MAX_FIND_SCENARIO_SPINS,
         roundRecorder: StudioRoundRecorder = new StudioRoundRecorder(),
         loadWasmRuntime: StudioWasmRuntimeLoading = loadPokieWasmFileRuntime,
+        yieldToEventLoop: () => Promise<void> = () => new Promise(resolve => setImmediate(resolve)),
     ) {
         this.loadGame = loadGame;
         this.resolveRuntimePackageRoot = resolveRuntimePackageRoot;
@@ -263,6 +268,7 @@ export class StudioPlayService {
         this.maxFindScenarioSpins = maxFindScenarioSpins;
         this.roundRecorder = roundRecorder;
         this.loadWasmRuntime = loadWasmRuntime;
+        this.yieldToEventLoop = yieldToEventLoop;
     }
 
     // Materializes/loads `projectRoot` fresh on every call -- never caches a previously loaded game
@@ -699,8 +705,8 @@ export class StudioPlayService {
         }
         // A fresh composite (whole-round) spin from an idle session has no settled trigger screen
         // to anchor its audit trail in this fixture. Use the same safe path the Play tab uses:
-        // stepwise until the trigger is visible, then one composite continuation to settle the
-        // feature. A losing feature is a real paid round, so the search continues from the next one.
+        // stepwise until the trigger is visible, then stepwise continuations to settle the feature.
+        // A losing feature is a real paid round, so the search continues from the next one.
         let lastSettled: StudioRuntimeSessionView | undefined;
         for (let attempt = 0; attempt < this.maxFindScenarioSpins; attempt++) {
             if (options.signal?.aborted) {
@@ -730,6 +736,9 @@ export class StudioPlayService {
                 let settling: typeof pending | undefined = pending;
                 let settledSteps = 0;
                 while (settling?.status === "pending") {
+                    if (options.signal?.aborted) {
+                        return {status: "cancelled", ...(lastSettled === undefined ? {} : {session: lastSettled})};
+                    }
                     if (++settledSteps > 10000) return {status: "error", error: "The free-games round did not finish within its subround limit."};
                     round = await this.spin(
                         sessionId,
@@ -750,6 +759,7 @@ export class StudioPlayService {
                         return {status: "error", error: "The free-games round did not advance. Start a new Play session and retry the search."};
                     }
                     settling = next;
+                    await this.yieldToEventLoop();
                 }
             }
             const completed = round.session.logicalRound;
@@ -775,6 +785,7 @@ export class StudioPlayService {
                     },
                 };
             }
+            await this.yieldToEventLoop();
         }
         return {status: "error", error: `No winning free-games round was found within ${this.maxFindScenarioSpins} spins.`};
     }
@@ -1023,6 +1034,7 @@ export class StudioPlayService {
                     },
                 };
             }
+            await this.yieldToEventLoop();
         }
 
         return {
