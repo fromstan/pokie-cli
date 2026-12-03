@@ -17,7 +17,11 @@ const SCREEN_MULTIPLIER_LABEL = "Screen win multiplier (× bet)";
 export function deriveVideoSlotWinPresentation(response: SessionResponse, selectedBet: number | undefined): VideoSlotWinPresentation {
     const logicalRound = response.logicalRound;
     const currentStep = logicalRound?.currentStep;
-    const stepScoped = (logicalRound?.subrounds.length ?? 0) > 1;
+    // A cascade can deliver several stages inside one accepted subround, and its final delivered
+    // step may be the terminal losing evaluation. Both that stage list and a multi-subround feature
+    // make the screen win different from the whole paid-round win.
+    const stageCount = Array.isArray(response.stages) ? response.stages.length : 0;
+    const stepScoped = (logicalRound?.subrounds.length ?? 0) > 1 || stageCount > 1;
     const totalWin = currentStep
         ? currentStep.totalWin
         : typeof response.totalWin === "number"

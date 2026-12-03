@@ -86,6 +86,51 @@ describe("standalone player round win presentation", () => {
         });
     });
 
+    it("keeps the paid-round total for a cascade with several stages in one accepted subround", () => {
+        const cascade = response({
+            stages: [{screen: [["A"]]}, {screen: [["B"]]}],
+            logicalRound: {
+                status: "pending",
+                roundId: "round",
+                cursor: 1,
+                entry: {bet: 1},
+                totalWin: 7,
+                totalPayout: 7,
+                subrounds: [{id: "round:0"}],
+                currentStep: {index: 0, screen: [["A"]], totalWin: 5, wins: []},
+            },
+        });
+
+        expect(deriveVideoSlotWinPresentation(cascade, 1)).toMatchObject({
+            totalWin: 5,
+            totalWinLabel: "Win on this screen",
+            roundWin: 7,
+            payoutMultiplier: 5,
+            payoutMultiplierLabel: "Screen win multiplier (× bet)",
+        });
+
+        const finalLosingStage = response({
+            stages: [{screen: [["A"]]}, {screen: [["B"]]}],
+            logicalRound: {
+                status: "completed",
+                roundId: "round",
+                cursor: 1,
+                entry: {bet: 1},
+                totalWin: 7,
+                totalPayout: 7,
+                subrounds: [{id: "round:0"}],
+                currentStep: {index: 2, screen: [["B"]], totalWin: 0, wins: []},
+            },
+        });
+        expect(deriveVideoSlotWinPresentation(finalLosingStage, 1)).toMatchObject({
+            totalWin: 0,
+            totalWinLabel: "Win on this screen",
+            roundWin: 7,
+            payoutMultiplier: 0,
+            payoutMultiplierLabel: "Screen win multiplier (× bet)",
+        });
+    });
+
     it("does not invent a multiplier for a zero entry bet", () => {
         const zeroBet = response({
             logicalRound: {
