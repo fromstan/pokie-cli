@@ -180,6 +180,7 @@ export class ServeCommand implements CliCommandHandling {
     // real box and reads it back once parsing resolves, while getCommanderCommand() never parses this
     // tree at all, so its own default box is never read.
     private buildCommand(resultRef: {value?: ServeOptions} = {}): Command {
+        let modeSpecified = false;
         return createCommanderCliCommand("serve")
             .description(this.getDescription())
             .argument("<packageRoot>", "an existing POKIE game package, or a native outcome-library bundle (with --mode)")
@@ -190,8 +191,17 @@ export class ServeCommand implements CliCommandHandling {
             .option("--host <string>", "host to listen on (default: loopback only)", parseNonEmptyHostOption("--host", USAGE))
             // Only meaningful when packageRoot resolves to an "outcomeLibrary" project -- see
             // runOutcomeSourceServe -- but declared/validated here alongside every other option rather
-            // than a bespoke second parse, same as ReplayCommand's own "--mode".
-            .option("--mode <modeName>", "outcome-library mode to serve (required when <packageRoot> is a native outcome-library bundle)")
+            // than a bespoke second parse, same as ReplayCommand's own "--mode". A single server has
+            // exactly one mode, so repeated occurrences are ambiguous rather than "last one wins".
+            .option(
+                "--mode <modeName>",
+                "outcome-library mode to serve (required when <packageRoot> is a native outcome-library bundle)",
+                (value: string) => {
+                    if (modeSpecified) throw new Error(`--mode can only be specified once. ${USAGE}`);
+                    modeSpecified = true;
+                    return value;
+                },
+            )
             .action((root: string, excess: string[], options: {port?: number; host?: string; mode?: string}) => {
                 // An empty-string positional is "present" as far as Commander's own required-argument
                 // check is concerned, but the pre-Commander behavior this preserves treated it the same
