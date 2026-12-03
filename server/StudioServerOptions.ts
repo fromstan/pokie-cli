@@ -62,10 +62,10 @@ export type StudioServerOptions = {
     // (see GamePackageMerger/GamePackageGenerator), and StudioServer has no business guessing one.
     // StudioCommand always builds this with readOwnVersion() and passes it in.
     homeService: StudioHomeService;
-    // Drives GET /api/home/fs/browse -- the "Browse" action on Home's project-creation path inputs
-    // (Create/Init/Build from Blueprint). Defaults to a StudioFsBrowseService rooted at `studioRoot`,
-    // same "optional, defaulted around a value already required above" shape as gamePackageInspector/
-    // gamePackageValidator below.
+    // Drives GET /api/home/fs/browse -- the "Browse" action and resolved-path hint on every
+    // filesystem-path input. Defaults to a StudioFsBrowseService rooted at the server's working
+    // directory, which is also the base every relative Build/Export/save destination is resolved
+    // against. Deliberately not `studioRoot`: that is only where the installed UI assets live.
     fsBrowseService?: StudioFsBrowseService;
     // Drives GET /api/home/fs/native-browse/availability and POST /api/home/fs/native-browse -- the
     // system-native folder/file dialog every PathInput tries before ever falling back to

@@ -1,7 +1,8 @@
-import type {SessionCommand} from "@fromstan/pokie-core";
 import {FetchLike, spin, SessionCommandError} from "./apiClient.js";
+import {betAfterRound, offersBetSelection} from "./betSelection.js";
 import {describeClientGameTitle} from "./clientPresentation.js";
 import {renderRawJson, renderRoundView, renderStages, renderStatus, wireSpinButton} from "./dom.js";
+import {deriveVideoSlotWinPresentation} from "./roundPresentation.js";
 import {extractKnownRoundView, extractStages} from "./interpretResponse.js";
 import {
     clearConnectionError,
@@ -22,9 +23,11 @@ import {
     type PlayerRoundElements,
     type VideoSlotRoundResponse,
 } from "@fromstan/pokie-core/client/player";
+import {readRetainedRound} from "./pendingRound.js";
 import {ensureSession, restoreSession} from "./sessionFlow.js";
 import {clearSessionId, StorageLike} from "./sessionStorage.js";
 import {bindSessionControls, readSessionControlValue} from "./sessionControls.js";
+import {completeWholeRound} from "./wholeRound.js";
 import type {SessionResponse} from "./types.js";
 
 type Elements = {
@@ -193,21 +196,30 @@ function renderVideoSlotRound(
     onSelectMode: (modeId: string) => void,
     credits: number,
 ): void {
-    const logical = (response as unknown as SessionResponse).logicalRound?.currentStep;
+    const sessionResponse = response as unknown as SessionResponse;
+    const logical = sessionResponse.logicalRound?.currentStep;
     if (logical) response = {...response, reelsSymbols: logical.screen.map(reel => [...reel]) as string[][], totalWin: logical.totalWin};
     const highlights = logical ? deriveWinHighlightsFromRoundRecordWins(logical.wins, logical.screen.length) : deriveWinHighlights(response);
-    const totalWin = typeof response.totalWin === "number" ? response.totalWin : undefined;
-    const bet = typeof response.bet === "number" ? response.bet : selectedBet;
+    const logicalRound = sessionResponse.logicalRound;
+    const chargedMode = logicalRound?.entry.mode ?? sessionResponse.chargedBetModeId ?? (typeof sessionResponse.betModeId === "string" ? sessionResponse.betModeId : undefined);
+    const currentStake = logicalRound?.totalStake !== undefined && (chargedMode === undefined || chargedMode === selectedMode)
+        ? logicalRound.totalStake
+        : undefined;
+    const featureCounters = deriveFeatureCounters(response);
+    const chargedStake = logicalRound?.totalStake;
+    if (chargedStake !== undefined && chargedStake !== selectedBet) {
+        featureCounters.push({label: "Charged stake", value: chargedStake});
+    }
+    const {totalWinLabel, payoutMultiplierLabel, ...winValues} = deriveVideoSlotWinPresentation(sessionResponse, selectedBet, currentStake);
     renderPlayerRound(
         elements.playerElements,
         {
             credits,
-            totalWin,
-            payoutMultiplier: totalWin !== undefined && bet !== undefined && bet !== 0 ? totalWin / bet : undefined,
+            ...winValues,
             reelsSymbols: response.reelsSymbols,
             visibleRowCoverage: Array.isArray(response.visibleRowCoverage) ? response.visibleRowCoverage as number[] : undefined,
             highlights,
-            featureCounters: deriveFeatureCounters(response),
+            featureCounters,
             lines: staticView.lines,
             paytable: staticView.paytable,
             availableBets: staticView.availableBets,
@@ -218,6 +230,12 @@ function renderVideoSlotRound(
             onSelectMode,
         },
     );
+    const totalWinHeading = elements.playerElements.totalWinRow?.querySelector("dt");
+    const multiplierHeading = elements.playerElements.payoutMultiplierRow?.querySelector("dt");
+    if (totalWinHeading) totalWinHeading.textContent = totalWinLabel ?? "Total win";
+    if (multiplierHeading) multiplierHeading.textContent = payoutMultiplierLabel ?? "Payout multiplier";
+    const currentBetLabel = elements.playerElements.betInfo.querySelector(".player-bet-current");
+    if (currentBetLabel && currentStake !== undefined) currentBetLabel.textContent = `Total bet: ${currentStake}`;
 }
 
 function render(
@@ -233,7 +251,16 @@ function render(
 ): void {
     elements.gameTitle.textContent = describeClientGameTitle(response.game.name);
     const roundView = extractKnownRoundView(response);
-    renderRoundView({bet: elements.bet, screen: elements.screen}, roundView);
+    renderRoundView(
+        {
+            bet: elements.bet,
+            credits: elements.credits,
+            win: elements.win,
+            payoutMultiplier: elements.payoutMultiplier,
+            screen: elements.screen,
+        },
+        roundView,
+    );
 
     const isVideoSlot = isVideoSlotRoundResponse(response);
     elements.playerSection.hidden = !isVideoSlot;
@@ -297,6 +324,7 @@ function showConnectionError(elements: Elements, error: unknown, onRetry: () => 
 
 function showSpinError(elements: Elements, error: unknown, onRetry: () => void, onReconnect: () => void): void {
     const {readable, detail} = describeError(error);
+    elements.spinRetryButton.textContent = "Retry spin";
     renderConnectionError(
         {
             container: elements.spinError,
@@ -316,6 +344,7 @@ async function boot(elements: Elements, fetchImpl: FetchLike, preferredSessionId
     // This has to happen before the first await: a prior session's Spin callback remains available
     // until the new session has been accepted below.
     elements.spinButton.disabled = true;
+    elements.spinReconnectButton.disabled = false;
     clearConnectionError(elements.connectionError);
     elements.spinError.hidden = true;
 
@@ -339,7 +368,10 @@ async function boot(elements: Elements, fetchImpl: FetchLike, preferredSessionId
         renderSessionId(elements, current.sessionId);
         let stageIndex = 0;
         const staticView = deriveStaticVideoSlotView(current);
-        let selectedBet = typeof current.bet === "number" ? current.bet : staticView.availableBets[0];
+        const sessionOffersBetSelection = offersBetSelection(current);
+        let selectedBet: number | undefined = sessionOffersBetSelection
+            ? (typeof current.bet === "number" ? current.bet : staticView.availableBets[0])
+            : undefined;
         let selectedMode = deriveBetModeId((current as VideoSlotRoundResponse).betModeId) ?? staticView.availableBetModeIds[0];
 
         const rerender = (): void => {
@@ -371,31 +403,38 @@ async function boot(elements: Elements, fetchImpl: FetchLike, preferredSessionId
         elements.spinButton.textContent = current.logicalRound?.status === "pending" ? "Continue round" : "Spin";
         if (elements.roundDelivery) elements.roundDelivery.disabled = !current.logicalRoundDeliverySupported;
         const pendingKey = `pokie.player.pendingRound:${apiBaseUrl}:${current.sessionId}`;
-        let pendingRound: ({requestId: string; bet?: number; mode?: string} & Pick<SessionCommand, "delivery" | "roundId" | "continuation">) | undefined;
-        const retained = window.localStorage.getItem(pendingKey);
-        if (retained) {
-            const parsed = JSON.parse(retained) as typeof pendingRound;
-            if (!parsed || typeof parsed.requestId !== "string" || !parsed.requestId ||
-                (parsed.bet !== undefined && (!Number.isFinite(parsed.bet) || parsed.bet < 0)) ||
-                (parsed.mode !== undefined && typeof parsed.mode !== "string")) throw new Error("Invalid retained round identity; restore the original payload before settlement.");
-            pendingRound = parsed;
-        }
+        const retained = readRetainedRound(window.localStorage, pendingKey);
+        let pendingRound = retained?.pendingRound;
+        const discardedRound = retained?.discarded;
         let submissionRunning = false;
         const attemptSpin = (): void => {
             if (submissionRunning) return;
             submissionRunning = true;
+            const requestedDelivery = elements.roundDelivery?.value === "composite" ? "composite" : "stepwise";
             if (!pendingRound) {
                 const requestId = createRoundIdentity();
                 const progress = current.logicalRound;
-                const delivery = elements.roundDelivery?.value === "composite" ? "composite" : "stepwise";
                 if (!current.logicalRoundDeliverySupported) pendingRound = {requestId, bet: selectedBet, mode: selectedMode};
-                else if (progress?.status === "pending") pendingRound = {requestId, delivery, continuation: {roundId: progress.roundId, cursor: progress.cursor}};
-                else pendingRound = {requestId, roundId: requestId, delivery, bet: selectedBet, mode: selectedMode};
+                else if (progress?.status === "pending") pendingRound = {requestId, delivery: "stepwise", continuation: {roundId: progress.roundId, cursor: progress.cursor}};
+                else pendingRound = {requestId, roundId: requestId, delivery: "stepwise", bet: selectedBet, mode: selectedMode};
             }
             window.localStorage.setItem(pendingKey, JSON.stringify(pendingRound));
             elements.spinButton.disabled = true;
             spin(fetchImpl, apiBaseUrl, current.sessionId, pendingRound.requestId, pendingRound.bet, pendingRound.mode, undefined, {delivery: pendingRound.delivery, roundId: pendingRound.roundId, continuation: pendingRound.continuation})
-                .then((response) => {
+                .then(async (response) => {
+                    if (generation !== bootGeneration) {
+                        return;
+                    }
+                    if (requestedDelivery === "composite" && response.logicalRound?.status === "pending") {
+                        response = await completeWholeRound(response, async (continuation) => {
+                            const requestId = createRoundIdentity();
+                            pendingRound = {requestId, delivery: "stepwise", continuation};
+                            window.localStorage.setItem(pendingKey, JSON.stringify(pendingRound));
+                            const next = await spin(fetchImpl, apiBaseUrl, current.sessionId, requestId, undefined, undefined, undefined, {delivery: "stepwise", continuation});
+                            if (generation !== bootGeneration) throw new Error("This session was replaced while the whole round was finishing.");
+                            return next;
+                        });
+                    }
                     if (generation !== bootGeneration) {
                         return;
                     }
@@ -405,7 +444,7 @@ async function boot(elements: Elements, fetchImpl: FetchLike, preferredSessionId
                     renderSessionId(elements, current.sessionId);
                     elements.spinButton.textContent = current.logicalRound?.status === "pending" ? "Continue round" : "Spin";
                     stageIndex = 0;
-                    selectedBet = typeof current.bet === "number" ? current.bet : selectedBet;
+                    selectedBet = betAfterRound(sessionOffersBetSelection, selectedBet, current.bet);
                     selectedMode = deriveBetModeId((current as VideoSlotRoundResponse).betModeId) ?? selectedMode;
                     elements.spinError.hidden = true;
                     rerender();
@@ -440,6 +479,25 @@ async function boot(elements: Elements, fetchImpl: FetchLike, preferredSessionId
             elements.spinButton.disabled = true;
             showSpinError(elements, new Error("An earlier round is unresolved. Retry its retained identity."), attemptSpin, () => reconnect(elements, fetchImpl));
             elements.spinReconnectButton.disabled = true;
+        }
+        if (discardedRound !== undefined) {
+            const {detail} = describeError(discardedRound);
+            renderConnectionError(
+                {
+                    container: elements.spinError,
+                    message: elements.spinErrorMessage,
+                    detail: elements.spinErrorDetail,
+                    retryButton: elements.spinRetryButton,
+                },
+                "A saved round identity could not be read and was discarded. The round it described cannot be retried from this browser.",
+                detail,
+                () => {
+                    elements.spinError.hidden = true;
+                    elements.spinRetryButton.textContent = "Retry spin";
+                },
+            );
+            elements.spinRetryButton.textContent = "Dismiss";
+            elements.spinReconnectButton.onclick = () => reconnect(elements, fetchImpl);
         }
     } catch (error) {
         if (generation !== bootGeneration) {

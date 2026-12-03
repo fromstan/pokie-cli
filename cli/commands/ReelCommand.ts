@@ -17,6 +17,7 @@ import {pathEntryExists} from "./internal/pathEntryExists.js";
 import {parseCanonicalNonNegativeInteger} from "./internal/parseCanonicalNonNegativeInteger.js";
 import {createCommanderCliCommand, isCommanderHelpDisplay, translateCommanderError} from "./internal/CommanderCliAdapter.js";
 import {parseNonEmptyPathOption} from "./internal/parseNonEmptyPathOption.js";
+import {remapReelStripGenerationDiagnostics} from "./internal/reelStripGenerationDiagnostics.js";
 
 const USAGE =
     "Usage: pokie reel generate <blueprint.json> [--reel <index>] [--seed <integer>] [--apply | --write-reels] [--out <file>] [--format json]";
@@ -343,7 +344,10 @@ export class ReelCommand implements CliCommandHandling {
         if (summary === undefined) {
             throw new Error(`Could not resolve reelStripGeneration[${reelIndex}] -- resolveReelStripGeneration returned no summary for it.`);
         }
-        return {...summary, reelIndex};
+        // The isolated request above always uses index 0 for this reel's own entry, so diagnostics
+        // that quote the authored path must be remapped to the reel actually being generated before
+        // the summary reaches the user.
+        return {...summary, reelIndex, diagnostics: remapReelStripGenerationDiagnostics(summary.diagnostics, reelIndex)};
     }
 
     private printSummary(

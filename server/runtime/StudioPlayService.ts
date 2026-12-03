@@ -10,7 +10,6 @@ import {
     captureInitialPokieSessionState,
     describeUnsupportedProjectOperation,
     GameSessionHandling,
-    InMemoryIdempotencyRepository,
     InMemorySessionRepository,
     InMemoryWallet,
     isWasmComponentFile,
@@ -58,6 +57,7 @@ import {
 } from "@fromstan/pokie-core";
 import {captureCoordinatePublicPayload} from "@fromstan/pokie-core";
 import {deriveDeterministicSeed} from "@fromstan/pokie-core";
+import {createBoundedInMemoryRetention} from "./createBoundedInMemoryRetention.js";
 import crypto from "crypto";
 
 import {StudioRoundRecorder, type StudioRoundOperation, type StudioRoundProvenance} from "./StudioRoundRecorder.js";
@@ -240,6 +240,10 @@ export class StudioPlayService {
     // here is visible from anywhere else that reads this same recorder.
     private readonly roundRecorder: StudioRoundRecorder;
     private readonly loadWasmRuntime: StudioWasmRuntimeLoading;
+    // A scenario search performs real spins back-to-back. Without a host turn between attempts it
+    // starves the HTTP event loop, so the very job listing/Cancel request the UI needs cannot be
+    // answered until the whole search ends. Defaults to a macrotask yield; tests may inject one.
+    private readonly yieldToEventLoop: () => Promise<void>;
 
     private active: ActiveSession | undefined;
     private currentSessionId: string | undefined;
@@ -254,6 +258,7 @@ export class StudioPlayService {
         maxFindScenarioSpins = StudioPlayService.DEFAULT_MAX_FIND_SCENARIO_SPINS,
         roundRecorder: StudioRoundRecorder = new StudioRoundRecorder(),
         loadWasmRuntime: StudioWasmRuntimeLoading = loadPokieWasmFileRuntime,
+        yieldToEventLoop: () => Promise<void> = () => new Promise(resolve => setImmediate(resolve)),
     ) {
         this.loadGame = loadGame;
         this.resolveRuntimePackageRoot = resolveRuntimePackageRoot;
@@ -263,6 +268,7 @@ export class StudioPlayService {
         this.maxFindScenarioSpins = maxFindScenarioSpins;
         this.roundRecorder = roundRecorder;
         this.loadWasmRuntime = loadWasmRuntime;
+        this.yieldToEventLoop = yieldToEventLoop;
     }
 
     // Materializes/loads `projectRoot` fresh on every call -- never caches a previously loaded game
@@ -325,13 +331,16 @@ export class StudioPlayService {
         const wallet = new InMemoryWallet();
         const sessionRepository = new InMemorySessionRepository();
         const transactionalWallet = isTransactionalWalletPort(wallet) ? wallet : new TransactionalWalletAdapter(wallet);
-        // Explicit legacy independent-port composition: Studio Play is ephemeral compensation.
+        // Explicit legacy independent-port composition: Studio Play is ephemeral compensation. The
+        // shared retention policy keeps long free-games rounds bounded: every settled subround would
+        // otherwise retain its own growing replay audit and terminal operation record.
+        const retention = createBoundedInMemoryRetention();
         const spinHandler = new SpinCommandHandler(
             game,
             sessionRepository,
             transactionalWallet,
-            new InMemoryIdempotencyRepository(),
-            undefined,
+            retention.idempotencyRepository,
+            retention.spinOperationLog,
             // Safe here specifically because every store above was just constructed fresh, right here,
             // for this session alone -- never shared with another SpinCommandHandler instance in this or
             // any other process (see the class doc comment's own "Multi-instance safety" paragraph).
@@ -340,9 +349,11 @@ export class StudioPlayService {
             true,
             "full",
             this.pokieVersion,
-            // Studio Play is an ephemeral, single-session preview: settle a composite paid round once
-            // instead of forcing one wallet/audit dispatch per free spin.
-            true,
+            // Core's single-settlement composite audit cannot represent a free-games round's zero-stake
+            // subrounds: a fresh composite Play spin of such a round fails audit validation with a
+            // walletPayout mismatch. Use the ordinary per-subround settlement; the preview remains
+            // ephemeral and still returns the same final balance and logical round.
+            false,
         );
 
         const context: PokieGameContext | undefined = seed === undefined ? undefined : {seed};
@@ -694,8 +705,8 @@ export class StudioPlayService {
         }
         // A fresh composite (whole-round) spin from an idle session has no settled trigger screen
         // to anchor its audit trail in this fixture. Use the same safe path the Play tab uses:
-        // stepwise until the trigger is visible, then one composite continuation to settle the
-        // feature. A losing feature is a real paid round, so the search continues from the next one.
+        // stepwise until the trigger is visible, then stepwise continuations to settle the feature.
+        // A losing feature is a real paid round, so the search continues from the next one.
         let lastSettled: StudioRuntimeSessionView | undefined;
         for (let attempt = 0; attempt < this.maxFindScenarioSpins; attempt++) {
             if (options.signal?.aborted) {
@@ -719,21 +730,37 @@ export class StudioPlayService {
             if (triggered && pending !== undefined) {
                 // A continuation may not resupply bet/mode: the paid entry already fixed them, and
                 // the spin handler correctly rejects any continuation that tries to change entry
-                // selection or identity.
-                round = await this.spin(
-                    sessionId,
-                    "find-free-games-win",
-                    undefined,
-                    undefined,
-                    {delivery: "composite", continuation: {roundId: pending.roundId, cursor: pending.cursor}},
-                    options.signal,
-                );
-                if (options.signal?.aborted) {
-                    const settled = round.status === "ok" ? round.session : lastSettled;
-                    return {status: "cancelled", ...(settled === undefined ? {} : {session: settled})};
+                // selection or identity. Settle the pending feature through the proven stepwise
+                // endpoint; a composite continuation can be rejected by core's retained-result
+                // identity check before it ever reaches the feature's remaining subrounds.
+                let settling: typeof pending | undefined = pending;
+                let settledSteps = 0;
+                while (settling?.status === "pending") {
+                    if (options.signal?.aborted) {
+                        return {status: "cancelled", ...(lastSettled === undefined ? {} : {session: lastSettled})};
+                    }
+                    if (++settledSteps > 10000) return {status: "error", error: "The free-games round did not finish within its subround limit."};
+                    round = await this.spin(
+                        sessionId,
+                        "find-free-games-win",
+                        undefined,
+                        undefined,
+                        {delivery: "stepwise", continuation: {roundId: settling.roundId, cursor: settling.cursor}},
+                        options.signal,
+                    );
+                    if (options.signal?.aborted) {
+                        const settled = round.status === "ok" ? round.session : lastSettled;
+                        return {status: "cancelled", ...(settled === undefined ? {} : {session: settled})};
+                    }
+                    if (round.status !== "ok") return round;
+                    lastSettled = round.session;
+                    const next = round.session.logicalRound;
+                    if (next?.status === "pending" && next.cursor <= settling.cursor) {
+                        return {status: "error", error: "The free-games round did not advance. Start a new Play session and retry the search."};
+                    }
+                    settling = next;
+                    await this.yieldToEventLoop();
                 }
-                if (round.status !== "ok") return round;
-                lastSettled = round.session;
             }
             const completed = round.session.logicalRound;
             const artifact = round.session.debug?.artifact;
@@ -758,6 +785,7 @@ export class StudioPlayService {
                     },
                 };
             }
+            await this.yieldToEventLoop();
         }
         return {status: "error", error: `No winning free-games round was found within ${this.maxFindScenarioSpins} spins.`};
     }
@@ -1006,6 +1034,7 @@ export class StudioPlayService {
                     },
                 };
             }
+            await this.yieldToEventLoop();
         }
 
         return {

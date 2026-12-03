@@ -58,9 +58,10 @@ Use the same explicit seed for comparisons: run, sim and replay have different W
 (`pokie-wasm-cli`, `pokie-wasm-simulation`, `pokie-wasm-replay`). `replay --round N` plays through N rounds,
 so its cumulative `totalBet`/`totalWin` match `sim --rounds N` with that seed and round record. Repeated replay
 descriptors match after excluding `timestamp` and `durationMs`; repeated run output includes the same draw.
-WASM simulation requires `--workers 1` and does not accept `--mode` or adaptive convergence; WASM replay
-does not accept `--mode`. Omit replay `--out` when parsing stdout as JSON, or read the written JSON file:
-with `--out`, stdout also contains a destination notice.
+WASM simulation requires `--workers 1` and does not support adaptive convergence; components that declare
+bet modes accept `--mode <betModeId|all>`. WASM replay accepts a declared concrete `--mode <betModeId>` but
+not `all`. Omit replay `--out` when parsing stdout as JSON, or read the written JSON file: with `--out`,
+stdout also contains a destination notice.
 
 `npx pokie game.wasm [--no-open] [--host 127.0.0.1] [--port 3200]` opens that build’s Studio Project. Bare `pokie` still opens Home. Explicit `pokie inspect game.wasm` remains the terminal inspection route. Home Open, registered projects and recent projects resolve the same build without creating a TypeScript package. A missing, stale, swapped, malformed, or incompatible sidecar is rejected before executable actions are granted.
 
@@ -928,7 +929,12 @@ still hash differently.
 Every field above is checked before anything is generated: `info.id`/`name`/`version` must be non-empty
 strings. A `tsPackage` build additionally requires `info.id` to be a valid npm package name (lowercase letters,
 digits, `.`, `_`, `-`, optionally `@scope/name`) and `info.version` to be valid semver, because both become
-`package.json` fields; other targets do not impose that npm-specific restriction. `reels`/`rows` must be positive integers; `symbols` must be a non-empty array of unique non-empty
+`package.json` fields; other targets do not impose that npm-specific restriction. `info.id`/`name`/`version` must
+also be single-line values for targets that materialize a generated TypeScript package (`tsPackage`,
+`outcomeLibrary`, `stakeAdapter`): those fields are embedded in one generated header comment, so a line
+terminator would produce a package that cannot be loaded. PAR workbook and WASM builds do not have that
+generated-package boundary and keep accepting the permissive values. `reels`/`rows` must be positive integers;
+`symbols` must be a non-empty array of unique non-empty
 strings; `wilds`/`scatters` must be arrays of unique symbol ids with no overlap between the two; `wilds`/`scatters`/
 `paytable` keys/`reelStrips` symbols/`reelStripGeneration` symbols/`symbolWeights` keys must all reference symbols
 actually listed in `symbols`; `paytable` match-counts must be integers in `2..reels` for line/ways symbols,
@@ -2603,6 +2609,10 @@ Checks one supported POKIE project without running a game. `<project>` may be:
 An existing directory without `package.json` is treated as an outcome-library candidate. This means an incomplete
 folder gets the actionable `index.json` diagnostic instead of a package-loading error.
 
+For a Blueprint, generated reels are also resolved once: a reel whose symbol counts/weights, locked positions or
+constraints cannot produce a strip is reported as a `blueprint-reelstripgeneration-unsatisfiable` error (exit `1`),
+matching the materialization `pokie build` would reject. The error names the reel, seed and attempt count.
+
 ```
 pokie validate ./sample-slot
 pokie validate ./game.blueprint.json
@@ -2719,6 +2729,12 @@ always runs with the defaults (`InMemorySessionRepository`, `InMemoryWallet`), s
 loses every session; embed `PokieDevServer` directly (see below) to plug in a `FileSessionRepository` or your own
 `WalletPort`.
 
+The local server also bounds what it retains for long feature rounds (for example a free-games round with many
+retriggers): completed reconciliation records are pruned, and historical idempotent retry entries omit their
+replay audit payload. A retried `requestId` still returns the same settled result, and the live request's own
+internal debug response still carries its audit. Embed `PokieDevServer` directly if you need to retain the full
+audit/operation history instead.
+
 Every response — success and error alike — carries permissive CORS headers (`Access-Control-Allow-Origin: *`,
 `Access-Control-Allow-Methods: GET, POST, OPTIONS`, `Access-Control-Allow-Headers: Content-Type`), and `OPTIONS`
 requests get a bare `204`. This is what lets [`pokie client`](#pokie-client-packageroot) (a
@@ -2737,6 +2753,9 @@ Options:
 
 - `--port <number>` — port to listen on (default `3000`). Pass `0` to let the OS assign a free port.
 - `--host <string>` — host/interface to bind (default `127.0.0.1`).
+- `--mode <modeName>` — required when `<packageRoot>` is a native Outcome Library bundle, selecting its one
+ served mode. It may be given at most once. A game package is rejected instead of silently ignoring this option:
+ its bet modes all live in one server and are switched by [`pokie client`](#pokie-client-packageroot).
 
 The command loads `<packageRoot>` with `loadPokieGame` and starts listening; it does not return until the process
 is killed (e.g. `Ctrl+C`) — that's expected for a server.
@@ -2966,8 +2985,10 @@ export interface SessionRepository {
 - `InMemorySessionRepository` — the default, a `Map` for the lifetime of the process (same behavior as before
  storage became replaceable).
 - `FileSessionRepository` — one JSON file per session under a directory you choose, so state survives a
- `pokie serve` restart. A missing or corrupted file is treated as an unknown session (`404`), not a crash. Session
- ids are hashed into filenames, so an untrusted `sessionId` can't be used for path traversal.
+ `pokie serve` restart. A missing file is treated as an unknown session (`404`). A corrupt or unreadable stored
+ record is reported separately as `409 corrupt-state` (never silently treated as a new session or a crash), and
+ operational storage failures are `503`; see the failure-code summary below. Session ids are hashed into
+ filenames, so an untrusted `sessionId` can't be used for path traversal.
 
 Both also implement an additive optimistic-locking API, `VersionedSessionRepository` — see
 [Optimistic locking (session versioning)](#optimistic-locking-session-versioning) below.
@@ -3411,6 +3432,9 @@ POKIE client UI listening on http://127.0.0.1:3100
 This is a local/dev reference setup for a single game package — not a casino backend or RGS.
 ```
 
+The API listener uses the same bounded retry/reconciliation retention as
+[`pokie serve`](#pokie-serve-packageroot).
+
 Options:
 
 - `--port <number>` / `--host <string>` — the API server's port/host (same defaults as `pokie serve`).
@@ -3439,7 +3463,9 @@ Like `pokie serve`/`pokie dev`, this is a **local/dev tool, not a casino backend
 no authentication, and no operator/integration logic of any kind. Studio's own Play tab drives a real game
 session entirely in-process (never a server, never a host/port a browser could be pointed at) — to actually
 stand up an HTTP server for external clients to hit, use [`pokie serve`](#pokie-serve-packageroot)
-or [`pokie dev`](#pokie-dev-packageroot) directly.
+or [`pokie dev`](#pokie-dev-packageroot) directly. Like those local listeners, Play bounds its historical
+retry/reconciliation retention, so a long free-games round stays responsive; the round being played remains
+fully available to the current Play and Replay views.
 
 The frontend itself is a React + Mantine single-page app built with Vite (`pokie-studio/client/`); its API/
 behavior is exactly what's documented below, unchanged from the sections that follow.
@@ -3958,8 +3984,11 @@ client, even for a load/validation failure.
  correct `Content-Type` per format (`application/json`, `text/markdown`, `text/html`, each `charset=utf-8`) and
  `Content-Disposition: attachment; filename="..."` with a filename built from the game id/version and simulation
  id (sanitized — any character outside `[a-zA-Z0-9._-]` is replaced, so this is safe regardless of what a game's
- id/version happen to contain). `400 {"error": "..."}` for a missing/invalid `format`; the same `404`/`409` cases
- as the JSON endpoint above otherwise.
+ id/version happen to contain). `400 {"error": "..."}` for a missing/invalid `format`. Unlike the JSON detail
+ endpoint above, a **completed** report download is resolved by its unguessable id rather than the currently
+ opened project, so a link from a tab that has since switched projects keeps working. A queued/running/failed/
+ cancelled job from another project is reported exactly like an unknown id (`404`), never with its status; a
+ same-project job that is not ready still returns `409` naming that status.
 - `POST /api/project/replays` `{"round": number, "seed"?: string}` — starts a replay for the active project and
  returns immediately (`202`) with the new job in `"queued"` status; the replay itself runs in the background,
  never blocking this request. `400 {"error": "..."}` for an invalid `round` (missing, not an integer, less than 1,
@@ -3992,9 +4021,10 @@ client, even for a load/validation failure.
 - `GET /api/project/replays/:id/download` — the completed job's `ReplayDescriptor` as a downloadable JSON file:
  `Content-Type: application/json; charset=utf-8` and `Content-Disposition: attachment; filename="..."` with a
  filename built from the game id/version and replay id (sanitized the same way as Reports' download filenames).
- `404 {"error": "..."}` for an unknown id or one belonging to a different project; `409 {"error": "..."}` if the
- replay hasn't completed yet (still queued/running) or completed without a descriptor (failed/cancelled) — the
- message names which.
+ Unlike the detail endpoint, a **completed** replay download is resolved by its unguessable id rather than the
+ currently opened project, so a link from a tab that has since switched projects keeps working. A queued/running/
+ failed/cancelled replay from another project is reported exactly like an unknown id (`404`); a same-project job
+ that is not ready returns `409` naming that status.
 - `POST /api/project/replays/inspect-artifact` `{"round": number, "seed"?: string, "artifact"?: unknown}` — the
  Replay tab's own "Saved round" Find/Load steps validating a pasted round record JSON before attempting a
  reproduction: applies the exact same `round`/`seed` validation `POST /api/project/replays` itself applies (so
@@ -4247,7 +4277,10 @@ without running a writer. After receiving its ID, the client sends either
 `POST /api/project/build/build/:id/activate` to allow execution. Activation is idempotent and
 project-scoped. Cancelling an unactivated job, closing its project or shutting down Studio settles
 it without publication. Destination controls stay locked until terminal cleanup. Direct build API
-callers that omit `deferExecution` retain the immediate execution interface.
+callers that omit `deferExecution` retain the immediate execution interface. A completed single-file
+artifact download resolves by its unguessable job id rather than the active project, so a link from a
+tab that has since switched projects keeps working; a non-completed job id from another project is
+reported exactly like an unknown id.
 
 
 Declared structural fidelity and bounded seeded comparisons do not prove arbitrary TypeScript

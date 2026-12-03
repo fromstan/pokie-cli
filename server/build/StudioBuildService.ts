@@ -574,16 +574,31 @@ export class StudioBuildService {
      * the capability, and the browser tab still displays the project that produced the file. Build
      * status/cancel/activate remain project-scoped; only the retained read-only output is global.
      */
-    public getDownload(id: string): ReturnType<StudioBuildService["getDownloadForProject"]> {
+    public getDownload(id: string, projectRoot?: string): ReturnType<StudioBuildService["getDownloadForProject"]> {
+        const currentProject = projectRoot === undefined ? undefined : canonicalStudioProjectIdentity(projectRoot);
         const record = this.jobs.get(id);
-        if (record !== undefined) return this.downloadFromJobView(this.toJobView(record));
+        if (record !== undefined) {
+            const view = this.toJobView(record);
+            const otherProject = currentProject !== undefined && record.projectRoot !== currentProject;
+            if (otherProject && !this.isDownloadable(view)) return {status: "not-found"};
+            return this.downloadFromJobView(view);
+        }
         const common = this.jobService?.list().find((candidate) => candidate.id === id && candidate.operation === "artifact-build");
-        return common === undefined ? {status: "not-found"} : this.downloadFromJobView(this.projectDurableJob(common));
+        if (common === undefined) return {status: "not-found"};
+        const view = this.projectDurableJob(common);
+        const otherProject = currentProject !== undefined && canonicalStudioProjectIdentity(common.projectId) !== currentProject;
+        if (otherProject && !this.isDownloadable(view)) return {status: "not-found"};
+        return this.downloadFromJobView(view);
+    }
+
+    private isDownloadable(job: StudioBuildJobView): boolean {
+        return job.status === "completed" && job.result?.status === "ok" && job.result.outputKind === "file";
     }
 
     private downloadFromJobView(job: StudioBuildJobView): ReturnType<StudioBuildService["getDownloadForProject"]> {
-        if (job.status !== "completed" || job.result?.status !== "ok" || job.result.outputKind !== "file") return {status: "not-ready"};
-        return {status: "ok", path: job.result.outputPath, filename: path.basename(job.result.outputPath)};
+        const result = job.result;
+        if (job.status !== "completed" || result?.status !== "ok" || result.outputKind !== "file") return {status: "not-ready"};
+        return {status: "ok", path: result.outputPath, filename: path.basename(result.outputPath)};
     }
 
     public cancelForProject(projectRoot: string, id: string): StudioBuildJobView | undefined {

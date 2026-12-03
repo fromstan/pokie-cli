@@ -73,6 +73,7 @@ import {StudioBuildCheckWorker} from "./build/StudioBuildCheckWorker.js";
 import {StudioBuildCheckCleanupError} from "./build/StudioBuildChecking.js";
 import {StudioBuildService} from "./build/StudioBuildService.js";
 import {matchArtifactBuildJobRoute} from "./build/artifactBuildJobRoute.js";
+import {preparedStakeDestinationMatches} from "./build/preparedStakeDestinationMatches.js";
 import {validateBuildRequest, BuildRequestInput} from "./build/validateBuildRequest.js";
 import {buildProjectGameModel} from "./blueprint/buildProjectGameModel.js";
 import {duplicateProjectName} from "./blueprint/duplicateProjectName.js";
@@ -111,6 +112,7 @@ import {validateNativeBrowseRequest, NativeBrowseRequestInput} from "./home/vali
 import {generationRequestKey, StudioOutcomeLibraryGenerateService} from "./outcomeLibrary/StudioOutcomeLibraryGenerateService.js";
 import type {StudioOutcomeLibraryGenerateEstimateView} from "./outcomeLibrary/StudioOutcomeLibraryGenerateEstimateView.js";
 import {StudioOutcomeLibraryGenerateJobService} from "./outcomeLibrary/StudioOutcomeLibraryGenerateJobService.js";
+import {matchOutcomeLibraryGenerationJobRoute} from "./outcomeLibrary/outcomeLibraryGenerationJobRoute.js";
 import {
     validateOutcomeLibraryGenerateEstimateRequest,
     OutcomeLibraryGenerateEstimateRequestInput,
@@ -147,6 +149,7 @@ import {validatePlaySpinRequest, PlaySpinRequestInput} from "./runtime/validateP
 import {validatePlayFindSymbolWinRequest, PlayFindSymbolWinRequestInput} from "./runtime/validatePlayFindSymbolWinRequest.js";
 import {validatePlayScenarioRequest, PlayScenarioRequestInput} from "./runtime/validatePlayScenarioRequest.js";
 import {buildSimulationReportDownload, isReportDownloadFormat} from "@fromstan/pokie-core";
+import {escapeMarkdownRawHtml} from "../cli/commands/internal/escapeMarkdownRawHtml.js";
 import {StudioSimulationService} from "./simulation/StudioSimulationService.js";
 import type {StudioSimulationReportDetail} from "./simulation/StudioSimulationJobView.js";
 import type {StudioSimulationStatus} from "./simulation/StudioSimulationStatus.js";
@@ -392,7 +395,10 @@ export class StudioServer implements StudioServerHandling {
         this.pokieVersion = options.pokieVersion;
         this.studioRoot = path.resolve(options.studioRoot);
         this.homeService = options.homeService;
-        this.fsBrowseService = options.fsBrowseService ?? new StudioFsBrowseService(this.studioRoot);
+        // Relative paths typed into a Studio path field are resolved by the action the field belongs
+        // to (Build/Export, Save, ...) against process.cwd(). The browser's own resolved-path hint must
+        // use that same base; studioRoot is only this server's installed UI assets directory.
+        this.fsBrowseService = options.fsBrowseService ?? new StudioFsBrowseService(process.cwd());
         this.nativePickerService = options.nativePickerService ?? new StudioNativePickerService();
         this.isLoopbackRequest = options.isLoopbackRequest ?? isLoopbackRequest;
         this.openFolder = options.openFolder ?? openInFileManager;
@@ -933,6 +939,13 @@ export class StudioServer implements StudioServerHandling {
             return;
         }
         if (action === "dismiss" && method === "POST") {
+            // `dismiss()` returns false both for an unknown id and for a still-active job. Keep those
+            // wire outcomes distinct: an unknown id is a 404, while a real active job is a conflict the
+            // user can resolve by cancelling it first.
+            if (this.jobService.get(projectId, id) === undefined) {
+                this.sendJson(res, 404, {error: "Studio job not found."});
+                return;
+            }
             if (!this.jobService.dismiss(projectId, id)) {
                 this.sendJson(res, 409, {error: "Only a finished job can be dismissed from Studio history. Cancel active work first."});
                 return;
@@ -1610,9 +1623,9 @@ export class StudioServer implements StudioServerHandling {
             return;
         }
 
-        const outcomeLibraryJobRoute = (/^\/api\/project\/outcome-libraries\/generate\/jobs\/([^/]+)(?:\/(cancel|resume))?$/).exec(url.pathname);
-        if (outcomeLibraryJobRoute !== null) {
-            await this.handleOutcomeLibraryGenerationJob(req, method, res, outcomeLibraryJobRoute[1], outcomeLibraryJobRoute[2] as "cancel" | "resume" | undefined);
+        const outcomeLibraryJobRoute = matchOutcomeLibraryGenerationJobRoute(url.pathname);
+        if (outcomeLibraryJobRoute !== undefined) {
+            await this.handleOutcomeLibraryGenerationJob(req, method, res, outcomeLibraryJobRoute.id, outcomeLibraryJobRoute.action);
             return;
         }
 
@@ -2094,6 +2107,13 @@ export class StudioServer implements StudioServerHandling {
             return;
         }
         const result = await this.projectRegistrationService.relocate(validated.location, validated.newLocation);
+        if (result.status === "conflict") {
+            this.sendJson(res, 409, {
+                error: `"${result.path}" is already registered as "${result.entry.name}". Remove that entry first or choose a different location.`,
+                existing: result.entry,
+            });
+            return;
+        }
         if (result.status === "ok") {
             const relocatedLocation = this.canonicalPathIdentity(result.entry.location);
             // Registry relocation is an explicit "this is the same Project, now here" repair. Retained
@@ -3114,6 +3134,20 @@ export class StudioServer implements StudioServerHandling {
             return;
         }
         const context = this.currentContext;
+        if (this.projectDashboard?.status === "outcome-source") {
+            this.sendJson(res, 200, {
+                status: "error",
+                message: "Exact math is already supplied by this outcome library's own mode index. Use its Overview mode table, Analysis or Report instead of generating a saved-design exact table.",
+            });
+            return;
+        }
+        if (this.projectDashboard?.status === "artifact") {
+            this.sendJson(res, 200, {
+                status: "error",
+                message: "Exact math is only available for a saved game design or executable package. Open the artifact's source or import it before computing a saved-design exact table.",
+            });
+            return;
+        }
         try {
             const view = await this.exactMathService.get(context.projectRoot);
             if (this.currentContext !== context) {
@@ -4157,7 +4191,7 @@ export class StudioServer implements StudioServerHandling {
                 return;
             }
             const preparedDestination = this.artifactBuildService.preparedStakeProjectionDestination(this.currentContext.projectRoot, validated.preparedOperationId);
-            if (preparedDestination === undefined || (validated.outDir !== undefined && validated.outDir !== preparedDestination)) {
+            if (preparedDestination === undefined || !preparedStakeDestinationMatches(validated.outDir, preparedDestination)) {
                 this.sendJson(res, 409, {error: "The prepared Stake operation is stale or names a different destination. Refresh the check before building."});
                 return;
             }
@@ -4199,7 +4233,7 @@ export class StudioServer implements StudioServerHandling {
                 this.sendJson(res, 405, {error: "Method not allowed."});
                 return Promise.resolve();
             }
-            this.handleArtifactBuildDownload(res, id);
+            this.handleArtifactBuildDownload(res, id, this.currentContext.projectRoot);
             return Promise.resolve();
         }
         if ((action !== undefined && method !== "POST") || (action === undefined && method !== "GET")) {
@@ -4218,8 +4252,8 @@ export class StudioServer implements StudioServerHandling {
         return Promise.resolve();
     }
 
-    private handleArtifactBuildDownload(res: ServerResponse, id: string): void {
-        const result = this.artifactBuildService.getDownload(id);
+    private handleArtifactBuildDownload(res: ServerResponse, id: string, projectRoot: string): void {
+        const result = this.artifactBuildService.getDownload(id, projectRoot);
         if (result.status === "not-found") {
             this.sendJson(res, 404, {error: `Unknown build job "${id}".`});
             return;
@@ -4335,7 +4369,7 @@ export class StudioServer implements StudioServerHandling {
             this.sendJson(res, 400, {error: '"format" must be one of "json", "markdown", "html".'});
             return;
         }
-        const result = this.simulationService.getDownload(id);
+        const result = this.simulationService.getDownload(id, this.currentContext.projectRoot);
         if (result.status === "not-found") {
             this.sendJson(res, 404, {error: `Unknown report id "${id}".`});
             return;
@@ -4375,11 +4409,15 @@ export class StudioServer implements StudioServerHandling {
         }
 
         const download = buildSimulationReportDownload(result.report, id, format, exactReference);
+        // Core renderers emit trusted Markdown but pass authored fields (game name, warnings, seeds)
+        // through verbatim. A downloaded .md is normally opened by a Markdown viewer, so escape raw
+        // HTML exactly like the CLI's terminal report path before serving the attachment.
+        const body = format === "markdown" ? escapeMarkdownRawHtml(download.body) : download.body;
         res.writeHead(200, {
             "Content-Type": download.contentType,
             "Content-Disposition": `attachment; filename="${download.filename}"`,
         });
-        res.end(download.body);
+        res.end(body);
     }
 
     private describeReportNotReady(id: string, jobStatus: StudioSimulationStatus): string {
@@ -4626,7 +4664,7 @@ export class StudioServer implements StudioServerHandling {
             this.sendJson(res, 409, {error: "No active project."});
             return;
         }
-        const result = this.replayService.getDownload(id);
+        const result = this.replayService.getDownload(id, this.currentContext.projectRoot);
         if (result.status === "not-found") {
             this.sendJson(res, 404, {error: `Unknown replay id "${id}".`});
             return;

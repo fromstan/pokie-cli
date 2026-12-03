@@ -13,8 +13,12 @@ function isNonEmptyString(value: unknown): value is string {
 // way (and against the same shared shape) as a Deployment mode's own librarySelector — see
 // validateOutcomeLibrarySelector.
 export function validateStakeEngineExportModeInputs(modes: unknown, allowEmpty = false): StudioStakeEngineExportModeInput[] {
+    // The retired Stake compatibility routes treat an omitted/empty mode list as "use the canonical
+    // Blueprint/package goal". Keep that lifecycle input well-formed instead of rejecting it before
+    // the route can return its 410 migration diagnostic.
+    if (allowEmpty && modes === undefined) return [];
     if (!Array.isArray(modes) || (!allowEmpty && modes.length === 0)) {
-        throw new Error(`"modes" must be a ${allowEmpty ? "array" : "non-empty array"}.`);
+        throw new Error(`"modes" must be ${allowEmpty ? "an array" : "a non-empty array"}.`);
     }
 
     return modes.map((entry, position) => {

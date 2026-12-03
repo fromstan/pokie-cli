@@ -20,4 +20,27 @@ describe("StudioBlueprintService game-model preview", () => {
             if (section.status === "unavailable") expect(section.reason).not.toMatch(/Cannot read properties|reading 'map'|undefined is not/);
         }
     });
+
+    it("rejects a header line break before a Studio package build can publish an unloadable package", () => {
+        const blueprint = {
+            info: {id: "line-break", name: "Line\nBreak", version: "1.0.0"},
+            reels: 2,
+            rows: 1,
+            symbols: ["A"],
+            paytable: {A: {2: 1}},
+            reelStrips: [["A"], ["A"]],
+        };
+
+        const preview = service.previewBuild(blueprint);
+        expect(preview.status).toBe("invalid");
+        if (preview.status === "invalid") {
+            expect(preview.errors).toContainEqual(expect.objectContaining({
+                code: "blueprint-header-line-break",
+                message: expect.stringContaining('"info.name" contains a line break'),
+            }));
+        }
+        // A Blueprint that cannot build a package is still a valid authoring document; ordinary
+        // validation and PAR export must not inherit the generated-source restriction.
+        expect(service.validate(blueprint).status).toBe("ok");
+    });
 });

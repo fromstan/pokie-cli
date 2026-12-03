@@ -1151,6 +1151,15 @@ export class StudioOutcomeLibraryGenerateService {
      * the materialized-package path and its established diagnostics.
      */
     private async loadGameForSource(projectRoot: string): Promise<LoadedStudioGame> {
+        let resolved: Awaited<ReturnType<ProjectResolving["resolve"]>>;
+        try {
+            resolved = await this.resolveProject.resolve(projectRoot, {readConfigurationProvenance: false});
+        } catch {
+            resolved = undefined;
+        }
+        if (resolved?.type === "outcomeLibrary" || resolved?.type === "stakeAdapter") {
+            throw new Error("This project is already an outcome source; its exact mode analysis is read directly from the bundle. Use Analysis or Report instead of generating another Outcome Library.");
+        }
         const sourcePath = this.runtimeSourcePath(projectRoot);
         const authored = await this.tryLoadAuthoredBlueprintGame(sourcePath);
         if (authored !== undefined) return authored;

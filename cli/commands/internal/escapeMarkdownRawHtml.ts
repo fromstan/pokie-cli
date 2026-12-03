@@ -17,8 +17,12 @@ export function escapeMarkdownRawHtml(markdown: string): string {
             if (fenceMatch !== null && fenceMatch[1].startsWith(fence)) fence = undefined;
             return line;
         }
+        // A leading ">" is Markdown blockquote syntax, not raw HTML. Keep the marker (and any
+        // whitespace around it) so rendered reports such as the "At a glance" summary stay a quote.
+        const blockquote = /^(\s*(?:>\s*)+)/.exec(line);
+        const prefix = blockquote?.[1] ?? "";
         let output = "";
-        let index = 0;
+        let index = prefix.length;
         while (index < line.length) {
             const tick = line.indexOf("`", index);
             if (tick === -1) {
@@ -38,6 +42,6 @@ export function escapeMarkdownRawHtml(markdown: string): string {
             output += line.slice(tick, closing + delimiter.length);
             index = closing + delimiter.length;
         }
-        return output;
+        return prefix + output;
     }).join("\n");
 }

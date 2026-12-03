@@ -4,6 +4,7 @@ import {
     readValidationSourceSnapshot,
     OutcomeLibraryFolderValidating,
     OutcomeLibraryFolderValidator,
+    GameBlueprint,
     GameBlueprintValidator,
     loadGameBlueprint,
     PokieGamePackageValidating,
@@ -14,6 +15,7 @@ import {
     ProjectResolving,
     ProjectTargetUnsupportedError,
     ProjectTargetResolver,
+    resolveReelStripGeneration,
     StakeEngineImporter,
     StakeEngineOutcomeSourceReader,
     StakeEngineImporting,
@@ -457,7 +459,46 @@ export class ValidateCommand implements CliCommandHandling {
             );
         }
 
-        return {...this.reportFromIssues(blueprintPath, "blueprint", new GameBlueprintValidator().validate(source)), advanced};
+        const structural = new GameBlueprintValidator().validate(source);
+        const generation = structural.some((issue) => issue.severity === "error") ? [] : this.reelGenerationIssues(source);
+        return {...this.reportFromIssues(blueprintPath, "blueprint", [...structural, ...generation]), advanced};
+    }
+
+    // "pokie build" materializes generated reels before it can compile a package, so a Blueprint
+    // whose declared counts/locks/constraints cannot produce a strip is not buildable. Structural
+    // validation alone cannot see that (it validates the request shape, not a generated result), and
+    // the optional advanced check reports it only as an operational failure. Treat it as a normal
+    // validation error so "pokie validate" catches the same authoring problem "pokie build" would,
+    // with the failing reel, seed and attempt count named. Structural errors take precedence: they
+    // already explain malformed declarations, and generation would only repeat them.
+    private reelGenerationIssues(source: unknown): ValidationIssue[] {
+        if (typeof source !== "object" || source === null || Array.isArray(source)) return [];
+        const blueprint = source as GameBlueprint;
+        if (blueprint.reelStripGeneration === undefined) return [];
+        let resolution: ReturnType<typeof resolveReelStripGeneration>;
+        try {
+            resolution = resolveReelStripGeneration(blueprint);
+        } catch (error) {
+            return [{
+                code: "blueprint-reelstripgeneration-unresolvable",
+                severity: "error",
+                path: "reelStripGeneration",
+                message: `"reelStripGeneration" could not be resolved: ${error instanceof Error ? error.message : String(error)}`,
+                suggestion: "Fix the generated reel definitions, then run validate again.",
+            }];
+        }
+        if (resolution.success) return [];
+        return resolution.reels.filter((reel) => !reel.success).map((reel) => {
+            const diagnostic = reel.diagnostics[reel.diagnostics.length - 1];
+            const reason = diagnostic?.violations.map((violation) => violation.message).join("; ") ?? "no diagnostic was produced";
+            return {
+                code: "blueprint-reelstripgeneration-unsatisfiable",
+                severity: "error" as const,
+                path: `reelStripGeneration[${reel.reelIndex}]`,
+                message: `reel ${reel.reelIndex} (seed ${reel.seed}) failed after ${reel.attemptsUsed} attempt(s): ${reason}`,
+                suggestion: "Relax the reel's symbol counts/weights, locked positions or constraints (or raise maxAttempts), then run validate again.",
+            };
+        });
     }
 
     private async validateParWorkbook(

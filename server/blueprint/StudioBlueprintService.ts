@@ -45,6 +45,8 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 
+import {describeBlueprintHeaderLineBreak} from "../../cli/commands/internal/blueprintHeaderValidation.js";
+import {remapReelStripGenerationDiagnostics} from "../../cli/commands/internal/reelStripGenerationDiagnostics.js";
 import {previewBuildDestination} from "../previewBuildDestination.js";
 import type {StudioHomeService} from "../home/StudioHomeService.js";
 import type {StudioBuildPreviewView} from "../home/StudioBuildPreviewView.js";
@@ -418,7 +420,13 @@ export class StudioBlueprintService {
         }
 
         try {
-            if (fs.statSync(resolved).isDirectory()) {
+            const stats = fs.lstatSync(resolved);
+            // The atomic write replaces a final symlink rather than editing its target, which would
+            // silently leave the real design unchanged and turn the link into a regular file.
+            if (stats.isSymbolicLink()) {
+                return {status: "error", error: `"${resolved}" is a symbolic link. Edit its target directly, or choose a different save path.`};
+            }
+            if (stats.isDirectory()) {
                 return {status: "error", error: `"${resolved}" is a folder, not a file. Choose a file name for the game design.`};
             }
         } catch (error) {
@@ -567,6 +575,16 @@ export class StudioBlueprintService {
         const variantErrors = isPlainObject(blueprint) ? validateBlueprintReelSequences(blueprint) : [];
         if (variantErrors.length) {
             const result: StudioBlueprintSaveManagedView = {status: "error", error: variantErrors.join("; ")};
+            return sourceWorkbookPath === undefined ? result : Promise.resolve(result);
+        }
+        // A managed save publishes a real Blueprint Project immediately, so a structurally invalid
+        // draft must never reach the destination writer and then fail registration as a 500. Validation
+        // is the same boundary the editor's own /validate endpoint uses; domain warnings remain allowed.
+        const validationErrors = isPlainObject(blueprint)
+            ? this.blueprintValidator.validate(blueprint).filter(issue => issue.severity === "error")
+            : [];
+        if (validationErrors.length > 0) {
+            const result: StudioBlueprintSaveManagedView = {status: "error", error: validationErrors[0].message};
             return sourceWorkbookPath === undefined ? result : Promise.resolve(result);
         }
         // PAR-backed first saves are a real artifact publication, not an
@@ -802,6 +820,14 @@ export class StudioBlueprintService {
             }
             fs.mkdirSync(path.dirname(destination), {recursive: true});
             fs.copyFileSync(staged, destination);
+            // The staged copy only exists to survive until the authored save publishes it beside the
+            // Blueprint. Once the destination file is written, keeping the temp copy would leak one
+            // image per import for the life of the machine.
+            try {
+                fs.rmSync(staged, {force: true});
+            } catch {
+                // A cleanup failure must not turn a committed Blueprint save into an error.
+            }
             this.stagedArtwork.delete(reference);
             materialized.push(destination);
         }
@@ -954,10 +980,22 @@ export class StudioBlueprintService {
         }
     }
 
+    // A generated package's header comment cannot survive a line break in an authored info field.
+    // Only build/previewBuild cross that boundary; ordinary validation, Save and PAR export keep
+    // accepting the Blueprint's own permissive schema.
+    private headerLineBreakView(blueprint: unknown): Extract<StudioBlueprintValidationView, {status: "invalid"}> | undefined {
+        const message = describeBlueprintHeaderLineBreak(blueprint);
+        return message === undefined
+            ? undefined
+            : {status: "invalid", errors: [{code: "blueprint-header-line-break", severity: "error", message}], warnings: []};
+    }
+
     // Never writes anything — same technique as StudioHomeService.previewBuild()/BuildCommand's own
     // --dry-run: validate, then compute the same blueprintHash/expected-files preview
     // buildGameBuildInfo() already produces, purely in memory.
     public previewBuild(blueprint: unknown, outDir?: string, sourcePath?: string): StudioBuildPreviewView {
+        const headerProblem = this.headerLineBreakView(blueprint);
+        if (headerProblem !== undefined) return headerProblem;
         const validated = this.validate(blueprint);
         if (validated.status === "invalid") {
             return validated;
@@ -1038,6 +1076,9 @@ export class StudioBlueprintService {
             try {
                 const resolution = this.resolveReelStripGeneration({...blueprint, reelStripGeneration: [rawSpec]} as GameBlueprint);
                 summary = (resolution.success ? resolution.reelStripGeneration?.reels : resolution.reels)?.[0];
+                if (summary !== undefined) {
+                    summary = {...summary, diagnostics: remapReelStripGenerationDiagnostics(summary.diagnostics, reelIndex)};
+                }
             } catch {
                 summary = undefined;
             }
@@ -1133,6 +1174,8 @@ export class StudioBlueprintService {
 
     public async build(blueprint: unknown, outDir?: string, sourcePath?: string, signal?: AbortSignal): Promise<StudioBuildResult> {
         const runtimePackageRoot = this.runtimePackageRoot;
+        const headerProblem = this.headerLineBreakView(blueprint);
+        if (headerProblem !== undefined) return headerProblem;
         const validated = this.validate(blueprint);
         if (validated.status === "invalid") {
             return validated;

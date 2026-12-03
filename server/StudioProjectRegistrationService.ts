@@ -265,6 +265,9 @@ export class StudioProjectRegistrationService {
             return {status: "unrecognized", path: await this.canonicalize(newLocation)};
         }
         const destinationEntries = await this.entriesAt(resolved.location);
+        if (resolved.location !== oldCanonicalLocation && destinationEntries.length > 0) {
+            return {status: "conflict", path: resolved.location, entry: registryView(destinationEntries[0], "ok")};
+        }
         const entry: StudioProjectRegistryEntry = {
             ...previous,
             location: resolved.location,
@@ -272,7 +275,7 @@ export class StudioProjectRegistrationService {
             capabilities: resolved.project.capabilities,
             lastOpenedAt: new Date().toISOString(),
         };
-        await this.replace(entry, [...oldEntries, ...destinationEntries]);
+        await this.replace(entry, oldEntries);
         return {status: "ok", entry: registryView(entry, "ok")};
     }
 

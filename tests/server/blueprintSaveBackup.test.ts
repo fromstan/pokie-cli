@@ -5,6 +5,28 @@ import {StudioBlueprintService} from "../../server/blueprint/StudioBlueprintServ
 import {StudioHomeService} from "../../server/home/StudioHomeService.js";
 
 describe("StudioBlueprintService source backups", () => {
+    it("refuses to save through a symlink instead of replacing the link", () => {
+        const directory = fs.mkdtempSync(path.join(os.tmpdir(), "pokie-blueprint-symlink-"));
+        try {
+            const service = new StudioBlueprintService(
+                "2.0.0",
+                path.join(directory, "studio-root"),
+                new StudioHomeService("2.0.0"),
+            );
+            const target = path.join(directory, "target.json");
+            const link = path.join(directory, "blueprint.json");
+            fs.symlinkSync(target, link);
+
+            const result = service.save(link, {info: {id: "symlink-save", name: "Symlink save", version: "1.0.0"}}, true);
+
+            expect(result).toEqual(expect.objectContaining({status: "error", error: expect.stringContaining("symbolic link")}));
+            expect(fs.lstatSync(link).isSymbolicLink()).toBe(true);
+            expect(fs.existsSync(target)).toBe(false);
+        } finally {
+            fs.rmSync(directory, {recursive: true, force: true});
+        }
+    });
+
     it("keeps the immediately previous authored file as a single .bak before overwriting", () => {
         const directory = fs.mkdtempSync(path.join(os.tmpdir(), "pokie-blueprint-backup-"));
         try {

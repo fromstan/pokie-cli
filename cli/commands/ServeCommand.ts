@@ -27,6 +27,7 @@ import {CliCommandHandling} from "../CliCommandHandling.js";
 import {createCommanderCliCommand, isCommanderHelpDisplay, translateCommanderError} from "./internal/CommanderCliAdapter.js";
 
 import {assertDeclaredOutcomeLibraryMode} from "./internal/assertDeclaredOutcomeLibraryMode.js";
+import {createLocalDevServerSettlement} from "./internal/createLocalDevServerSettlement.js";
 import {formatHttpUrl} from "./internal/formatHttpUrl.js";
 import {parseNonEmptyHostOption} from "./internal/parseNonEmptyHostOption.js";
 import {MAX_PORT_NUMBER, parsePortNumber} from "./internal/parsePortNumber.js";
@@ -123,11 +124,25 @@ export class ServeCommand implements CliCommandHandling {
             const diagnostic = describeUnsupportedProjectOperation(project, SERVE_OPERATION);
             if (diagnostic !== undefined) throw new UnsupportedProjectOperationError(diagnostic);
         }
+        if (options.mode !== undefined) {
+            // A runtime package carries all of its bet modes in one server and lets the browser
+            // client choose between them; --mode exists only for a single-mode outcome-library
+            // server. Silently ignoring it made `--mode nope` look accepted on a package, so reject
+            // it before loading anything.
+            throw new Error(
+                `--mode selects a mode from a native outcome-library bundle only. A game package's bet mode is chosen in the client UI; omit --mode when serving a package. ${USAGE}`,
+            );
+        }
 
         const game = await this.loadRuntimeGame(options.packageRoot);
         let address;
         try {
-            const server = this.createServer(game, {host: options.host, port: options.port, settlementGuarantee: "compensation"});
+            const server = this.createServer(game, {
+                host: options.host,
+                port: options.port,
+                settlementGuarantee: "compensation",
+                ...createLocalDevServerSettlement(),
+            });
             address = await server.start();
             // The listener owns the game only after it is live: its sessions must retain the
             // runtime snapshot, while startup failures below still release it immediately.
@@ -165,6 +180,7 @@ export class ServeCommand implements CliCommandHandling {
     // real box and reads it back once parsing resolves, while getCommanderCommand() never parses this
     // tree at all, so its own default box is never read.
     private buildCommand(resultRef: {value?: ServeOptions} = {}): Command {
+        let modeSpecified = false;
         return createCommanderCliCommand("serve")
             .description(this.getDescription())
             .argument("<packageRoot>", "an existing POKIE game package, or a native outcome-library bundle (with --mode)")
@@ -175,8 +191,17 @@ export class ServeCommand implements CliCommandHandling {
             .option("--host <string>", "host to listen on (default: loopback only)", parseNonEmptyHostOption("--host", USAGE))
             // Only meaningful when packageRoot resolves to an "outcomeLibrary" project -- see
             // runOutcomeSourceServe -- but declared/validated here alongside every other option rather
-            // than a bespoke second parse, same as ReplayCommand's own "--mode".
-            .option("--mode <modeName>", "outcome-library mode to serve (required when <packageRoot> is a native outcome-library bundle)")
+            // than a bespoke second parse, same as ReplayCommand's own "--mode". A single server has
+            // exactly one mode, so repeated occurrences are ambiguous rather than "last one wins".
+            .option(
+                "--mode <modeName>",
+                "outcome-library mode to serve (required when <packageRoot> is a native outcome-library bundle)",
+                (value: string) => {
+                    if (modeSpecified) throw new Error(`--mode can only be specified once. ${USAGE}`);
+                    modeSpecified = true;
+                    return value;
+                },
+            )
             .action((root: string, excess: string[], options: {port?: number; host?: string; mode?: string}) => {
                 // An empty-string positional is "present" as far as Commander's own required-argument
                 // check is concerned, but the pre-Commander behavior this preserves treated it the same
