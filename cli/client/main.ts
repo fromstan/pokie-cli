@@ -2,6 +2,7 @@ import type {SessionCommand} from "@fromstan/pokie-core";
 import {FetchLike, spin, SessionCommandError} from "./apiClient.js";
 import {describeClientGameTitle} from "./clientPresentation.js";
 import {renderRawJson, renderRoundView, renderStages, renderStatus, wireSpinButton} from "./dom.js";
+import {deriveVideoSlotWinPresentation} from "./roundPresentation.js";
 import {extractKnownRoundView, extractStages} from "./interpretResponse.js";
 import {
     clearConnectionError,
@@ -197,14 +198,12 @@ function renderVideoSlotRound(
     const logical = (response as unknown as SessionResponse).logicalRound?.currentStep;
     if (logical) response = {...response, reelsSymbols: logical.screen.map(reel => [...reel]) as string[][], totalWin: logical.totalWin};
     const highlights = logical ? deriveWinHighlightsFromRoundRecordWins(logical.wins, logical.screen.length) : deriveWinHighlights(response);
-    const totalWin = typeof response.totalWin === "number" ? response.totalWin : undefined;
-    const bet = typeof response.bet === "number" ? response.bet : selectedBet;
+    const {totalWinLabel, payoutMultiplierLabel, ...winValues} = deriveVideoSlotWinPresentation(response as unknown as SessionResponse, selectedBet);
     renderPlayerRound(
         elements.playerElements,
         {
             credits,
-            totalWin,
-            payoutMultiplier: totalWin !== undefined && bet !== undefined && bet !== 0 ? totalWin / bet : undefined,
+            ...winValues,
             reelsSymbols: response.reelsSymbols,
             visibleRowCoverage: Array.isArray(response.visibleRowCoverage) ? response.visibleRowCoverage as number[] : undefined,
             highlights,
@@ -219,6 +218,10 @@ function renderVideoSlotRound(
             onSelectMode,
         },
     );
+    const totalWinHeading = elements.playerElements.totalWinRow?.querySelector("dt");
+    const multiplierHeading = elements.playerElements.payoutMultiplierRow?.querySelector("dt");
+    if (totalWinHeading) totalWinHeading.textContent = totalWinLabel ?? "Total win";
+    if (multiplierHeading) multiplierHeading.textContent = payoutMultiplierLabel ?? "Payout multiplier";
 }
 
 function render(
