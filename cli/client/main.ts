@@ -251,7 +251,16 @@ function render(
 ): void {
     elements.gameTitle.textContent = describeClientGameTitle(response.game.name);
     const roundView = extractKnownRoundView(response);
-    renderRoundView({bet: elements.bet, screen: elements.screen}, roundView);
+    renderRoundView(
+        {
+            bet: elements.bet,
+            credits: elements.credits,
+            win: elements.win,
+            payoutMultiplier: elements.payoutMultiplier,
+            screen: elements.screen,
+        },
+        roundView,
+    );
 
     const isVideoSlot = isVideoSlotRoundResponse(response);
     elements.playerSection.hidden = !isVideoSlot;

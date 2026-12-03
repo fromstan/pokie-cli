@@ -10,10 +10,14 @@ export function renderStatus(el: HTMLElement, text: string): void {
 }
 
 export function renderRoundView(
-    elements: {bet: HTMLElement; screen: HTMLElement},
+    elements: {bet: HTMLElement; credits: HTMLElement; win: HTMLElement; payoutMultiplier: HTMLElement; screen: HTMLElement},
     view: KnownRoundView,
 ): void {
     elements.bet.textContent = view.bet !== undefined ? String(view.bet) : "—";
+    elements.credits.textContent = String(view.credits);
+    elements.win.textContent = view.win !== undefined ? String(view.win) : "—";
+    elements.payoutMultiplier.textContent =
+        view.win !== undefined && view.bet !== undefined && view.bet !== 0 ? String(view.win / view.bet) : "—";
     renderScreen(elements.screen, view.screen);
 }
 
