@@ -131,6 +131,28 @@ describe("standalone player round win presentation", () => {
         });
     });
 
+    it("uses the charged stake for the displayed multiplier when a bet mode adds cost", () => {
+        const ante = response({
+            totalWin: 6,
+            bet: 1,
+            chargedBetModeId: "ante",
+            logicalRound: {
+                status: "completed",
+                roundId: "round",
+                cursor: 1,
+                entry: {bet: 1, mode: "ante"},
+                totalStake: 1.5,
+                totalWin: 6,
+                totalPayout: 6,
+                subrounds: [{id: "round:0"}],
+                currentStep: {index: 0, screen: [["A"]], totalWin: 6, wins: []},
+            },
+        });
+
+        expect(deriveVideoSlotWinPresentation(ante, 1, 1.5)).toMatchObject({totalWin: 6, payoutMultiplier: 4});
+        expect(deriveVideoSlotWinPresentation(ante, 1)).toMatchObject({totalWin: 6, payoutMultiplier: 6});
+    });
+
     it("does not invent a multiplier for a zero entry bet", () => {
         const zeroBet = response({
             logicalRound: {

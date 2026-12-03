@@ -14,7 +14,7 @@ export type VideoSlotWinPresentation = {
 const SCREEN_WIN_LABEL = "Win on this screen";
 const SCREEN_MULTIPLIER_LABEL = "Screen win multiplier (× bet)";
 
-export function deriveVideoSlotWinPresentation(response: SessionResponse, selectedBet: number | undefined): VideoSlotWinPresentation {
+export function deriveVideoSlotWinPresentation(response: SessionResponse, selectedBet: number | undefined, currentStake?: number): VideoSlotWinPresentation {
     const logicalRound = response.logicalRound;
     const currentStep = logicalRound?.currentStep;
     // A cascade can deliver several stages inside one accepted subround, and its final delivered
@@ -27,7 +27,7 @@ export function deriveVideoSlotWinPresentation(response: SessionResponse, select
         : typeof response.totalWin === "number"
             ? response.totalWin
             : undefined;
-    const bet = logicalRound?.entry.bet ?? (typeof response.bet === "number" ? response.bet : selectedBet);
+    const bet = currentStake ?? logicalRound?.entry.bet ?? (typeof response.bet === "number" ? response.bet : selectedBet);
     const rawMultiplier = totalWin !== undefined && bet !== undefined && bet !== 0 ? totalWin / bet : undefined;
     // A positive screen win next to a literal zero multiplier reads as a contradiction. Leave the
     // row unavailable instead of inventing a ratio (matching the Studio player's own rule).

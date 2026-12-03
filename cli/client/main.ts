@@ -195,10 +195,16 @@ function renderVideoSlotRound(
     onSelectMode: (modeId: string) => void,
     credits: number,
 ): void {
-    const logical = (response as unknown as SessionResponse).logicalRound?.currentStep;
+    const sessionResponse = response as unknown as SessionResponse;
+    const logical = sessionResponse.logicalRound?.currentStep;
     if (logical) response = {...response, reelsSymbols: logical.screen.map(reel => [...reel]) as string[][], totalWin: logical.totalWin};
     const highlights = logical ? deriveWinHighlightsFromRoundRecordWins(logical.wins, logical.screen.length) : deriveWinHighlights(response);
-    const {totalWinLabel, payoutMultiplierLabel, ...winValues} = deriveVideoSlotWinPresentation(response as unknown as SessionResponse, selectedBet);
+    const logicalRound = sessionResponse.logicalRound;
+    const chargedMode = logicalRound?.entry.mode ?? sessionResponse.chargedBetModeId ?? (typeof sessionResponse.betModeId === "string" ? sessionResponse.betModeId : undefined);
+    const currentStake = logicalRound?.totalStake !== undefined && (chargedMode === undefined || chargedMode === selectedMode)
+        ? logicalRound.totalStake
+        : undefined;
+    const {totalWinLabel, payoutMultiplierLabel, ...winValues} = deriveVideoSlotWinPresentation(sessionResponse, selectedBet, currentStake);
     renderPlayerRound(
         elements.playerElements,
         {
@@ -222,6 +228,8 @@ function renderVideoSlotRound(
     const multiplierHeading = elements.playerElements.payoutMultiplierRow?.querySelector("dt");
     if (totalWinHeading) totalWinHeading.textContent = totalWinLabel ?? "Total win";
     if (multiplierHeading) multiplierHeading.textContent = payoutMultiplierLabel ?? "Payout multiplier";
+    const currentBetLabel = elements.playerElements.betInfo.querySelector(".player-bet-current");
+    if (currentBetLabel && currentStake !== undefined) currentBetLabel.textContent = `Total bet: ${currentStake}`;
 }
 
 function render(
