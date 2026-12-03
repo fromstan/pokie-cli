@@ -124,6 +124,15 @@ export class ServeCommand implements CliCommandHandling {
             const diagnostic = describeUnsupportedProjectOperation(project, SERVE_OPERATION);
             if (diagnostic !== undefined) throw new UnsupportedProjectOperationError(diagnostic);
         }
+        if (options.mode !== undefined) {
+            // A runtime package carries all of its bet modes in one server and lets the browser
+            // client choose between them; --mode exists only for a single-mode outcome-library
+            // server. Silently ignoring it made `--mode nope` look accepted on a package, so reject
+            // it before loading anything.
+            throw new Error(
+                `--mode selects a mode from a native outcome-library bundle only. A game package's bet mode is chosen in the client UI; omit --mode when serving a package. ${USAGE}`,
+            );
+        }
 
         const game = await this.loadRuntimeGame(options.packageRoot);
         let address;

@@ -2753,6 +2753,9 @@ Options:
 
 - `--port <number>` — port to listen on (default `3000`). Pass `0` to let the OS assign a free port.
 - `--host <string>` — host/interface to bind (default `127.0.0.1`).
+- `--mode <modeName>` — required when `<packageRoot>` is a native Outcome Library bundle, selecting its one
+ served mode. A game package is rejected instead of silently ignoring this option: its bet modes all live in one
+ server and are switched by [`pokie client`](#pokie-client-packageroot).
 
 The command loads `<packageRoot>` with `loadPokieGame` and starts listening; it does not return until the process
 is killed (e.g. `Ctrl+C`) — that's expected for a server.
