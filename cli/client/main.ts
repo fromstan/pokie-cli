@@ -204,6 +204,11 @@ function renderVideoSlotRound(
     const currentStake = logicalRound?.totalStake !== undefined && (chargedMode === undefined || chargedMode === selectedMode)
         ? logicalRound.totalStake
         : undefined;
+    const featureCounters = deriveFeatureCounters(response);
+    const chargedStake = logicalRound?.totalStake;
+    if (chargedStake !== undefined && chargedStake !== selectedBet) {
+        featureCounters.push({label: "Charged stake", value: chargedStake});
+    }
     const {totalWinLabel, payoutMultiplierLabel, ...winValues} = deriveVideoSlotWinPresentation(sessionResponse, selectedBet, currentStake);
     renderPlayerRound(
         elements.playerElements,
@@ -213,7 +218,7 @@ function renderVideoSlotRound(
             reelsSymbols: response.reelsSymbols,
             visibleRowCoverage: Array.isArray(response.visibleRowCoverage) ? response.visibleRowCoverage as number[] : undefined,
             highlights,
-            featureCounters: deriveFeatureCounters(response),
+            featureCounters,
             lines: staticView.lines,
             paytable: staticView.paytable,
             availableBets: staticView.availableBets,
