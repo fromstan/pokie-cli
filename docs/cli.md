@@ -2982,8 +2982,10 @@ export interface SessionRepository {
 - `InMemorySessionRepository` — the default, a `Map` for the lifetime of the process (same behavior as before
  storage became replaceable).
 - `FileSessionRepository` — one JSON file per session under a directory you choose, so state survives a
- `pokie serve` restart. A missing or corrupted file is treated as an unknown session (`404`), not a crash. Session
- ids are hashed into filenames, so an untrusted `sessionId` can't be used for path traversal.
+ `pokie serve` restart. A missing file is treated as an unknown session (`404`). A corrupt or unreadable stored
+ record is reported separately as `409 corrupt-state` (never silently treated as a new session or a crash), and
+ operational storage failures are `503`; see the failure-code summary below. Session ids are hashed into
+ filenames, so an untrusted `sessionId` can't be used for path traversal.
 
 Both also implement an additive optimistic-locking API, `VersionedSessionRepository` — see
 [Optimistic locking (session versioning)](#optimistic-locking-session-versioning) below.
