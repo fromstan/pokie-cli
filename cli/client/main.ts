@@ -1,4 +1,5 @@
 import {FetchLike, spin, SessionCommandError} from "./apiClient.js";
+import {betAfterRound, offersBetSelection} from "./betSelection.js";
 import {describeClientGameTitle} from "./clientPresentation.js";
 import {renderRawJson, renderRoundView, renderStages, renderStatus, wireSpinButton} from "./dom.js";
 import {deriveVideoSlotWinPresentation} from "./roundPresentation.js";
@@ -358,7 +359,10 @@ async function boot(elements: Elements, fetchImpl: FetchLike, preferredSessionId
         renderSessionId(elements, current.sessionId);
         let stageIndex = 0;
         const staticView = deriveStaticVideoSlotView(current);
-        let selectedBet = typeof current.bet === "number" ? current.bet : staticView.availableBets[0];
+        const sessionOffersBetSelection = offersBetSelection(current);
+        let selectedBet: number | undefined = sessionOffersBetSelection
+            ? (typeof current.bet === "number" ? current.bet : staticView.availableBets[0])
+            : undefined;
         let selectedMode = deriveBetModeId((current as VideoSlotRoundResponse).betModeId) ?? staticView.availableBetModeIds[0];
 
         const rerender = (): void => {
@@ -431,7 +435,7 @@ async function boot(elements: Elements, fetchImpl: FetchLike, preferredSessionId
                     renderSessionId(elements, current.sessionId);
                     elements.spinButton.textContent = current.logicalRound?.status === "pending" ? "Continue round" : "Spin";
                     stageIndex = 0;
-                    selectedBet = typeof current.bet === "number" ? current.bet : selectedBet;
+                    selectedBet = betAfterRound(sessionOffersBetSelection, selectedBet, current.bet);
                     selectedMode = deriveBetModeId((current as VideoSlotRoundResponse).betModeId) ?? selectedMode;
                     elements.spinError.hidden = true;
                     rerender();
