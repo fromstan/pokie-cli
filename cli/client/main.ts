@@ -1,4 +1,3 @@
-import type {SessionCommand} from "@fromstan/pokie-core";
 import {FetchLike, spin, SessionCommandError} from "./apiClient.js";
 import {describeClientGameTitle} from "./clientPresentation.js";
 import {renderRawJson, renderRoundView, renderStages, renderStatus, wireSpinButton} from "./dom.js";
@@ -23,6 +22,7 @@ import {
     type PlayerRoundElements,
     type VideoSlotRoundResponse,
 } from "@fromstan/pokie-core/client/player";
+import {readRetainedRound} from "./pendingRound.js";
 import {ensureSession, restoreSession} from "./sessionFlow.js";
 import {clearSessionId, StorageLike} from "./sessionStorage.js";
 import {bindSessionControls, readSessionControlValue} from "./sessionControls.js";
@@ -314,6 +314,7 @@ function showConnectionError(elements: Elements, error: unknown, onRetry: () => 
 
 function showSpinError(elements: Elements, error: unknown, onRetry: () => void, onReconnect: () => void): void {
     const {readable, detail} = describeError(error);
+    elements.spinRetryButton.textContent = "Retry spin";
     renderConnectionError(
         {
             container: elements.spinError,
@@ -333,6 +334,7 @@ async function boot(elements: Elements, fetchImpl: FetchLike, preferredSessionId
     // This has to happen before the first await: a prior session's Spin callback remains available
     // until the new session has been accepted below.
     elements.spinButton.disabled = true;
+    elements.spinReconnectButton.disabled = false;
     clearConnectionError(elements.connectionError);
     elements.spinError.hidden = true;
 
@@ -388,18 +390,9 @@ async function boot(elements: Elements, fetchImpl: FetchLike, preferredSessionId
         elements.spinButton.textContent = current.logicalRound?.status === "pending" ? "Continue round" : "Spin";
         if (elements.roundDelivery) elements.roundDelivery.disabled = !current.logicalRoundDeliverySupported;
         const pendingKey = `pokie.player.pendingRound:${apiBaseUrl}:${current.sessionId}`;
-        let pendingRound: ({requestId: string; bet?: number; mode?: string} & Pick<SessionCommand, "delivery" | "roundId" | "continuation">) | undefined;
-        const retained = window.localStorage.getItem(pendingKey);
-        if (retained) {
-            const parsed = JSON.parse(retained) as typeof pendingRound;
-            if (!parsed || typeof parsed.requestId !== "string" || !parsed.requestId ||
-                (parsed.bet !== undefined && (!Number.isFinite(parsed.bet) || parsed.bet < 0)) ||
-                (parsed.mode !== undefined && typeof parsed.mode !== "string")) throw new Error("Invalid retained round identity; restore the original payload before settlement.");
-            pendingRound = parsed;
-            // Older builds could retain a composite request. The client now finishes a whole round
-            // through the stepwise endpoint, so never replay the fragile composite request.
-            if (pendingRound.delivery === "composite") pendingRound = {...pendingRound, delivery: "stepwise"};
-        }
+        const retained = readRetainedRound(window.localStorage, pendingKey);
+        let pendingRound = retained?.pendingRound;
+        const discardedRound = retained?.discarded;
         let submissionRunning = false;
         const attemptSpin = (): void => {
             if (submissionRunning) return;
@@ -473,6 +466,25 @@ async function boot(elements: Elements, fetchImpl: FetchLike, preferredSessionId
             elements.spinButton.disabled = true;
             showSpinError(elements, new Error("An earlier round is unresolved. Retry its retained identity."), attemptSpin, () => reconnect(elements, fetchImpl));
             elements.spinReconnectButton.disabled = true;
+        }
+        if (discardedRound !== undefined) {
+            const {detail} = describeError(discardedRound);
+            renderConnectionError(
+                {
+                    container: elements.spinError,
+                    message: elements.spinErrorMessage,
+                    detail: elements.spinErrorDetail,
+                    retryButton: elements.spinRetryButton,
+                },
+                "A saved round identity could not be read and was discarded. The round it described cannot be retried from this browser.",
+                detail,
+                () => {
+                    elements.spinError.hidden = true;
+                    elements.spinRetryButton.textContent = "Retry spin";
+                },
+            );
+            elements.spinRetryButton.textContent = "Dismiss";
+            elements.spinReconnectButton.onclick = () => reconnect(elements, fetchImpl);
         }
     } catch (error) {
         if (generation !== bootGeneration) {

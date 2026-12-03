@@ -9,6 +9,27 @@ export type FetchLike = (
     init?: {method?: string; headers?: Record<string, string>; body?: string},
 ) => Promise<{ok: boolean; status: number; json(): Promise<unknown>}>;
 
+// Every serve endpoint promises the PokieDevSessionResponse core fields (sessionId/game/credits),
+// whatever game-specific extras it adds. A 200 with anything else would leave the player holding a
+// half-rendered, unusable session (e.g. "undefined" in the session-id box, then a TypeError while
+// reading game.name), so reject it at the transport boundary with a readable error instead.
+function parseSessionResponse(value: unknown, context: string): SessionResponse {
+    if (typeof value !== "object" || value === null) {
+        throw new Error(`${context} returned an invalid session response.`);
+    }
+    const candidate = value as {sessionId?: unknown; game?: unknown; credits?: unknown};
+    const game = candidate.game as {id?: unknown; name?: unknown; version?: unknown} | null | undefined;
+    if (
+        typeof candidate.sessionId !== "string" || candidate.sessionId.length === 0 ||
+        typeof game !== "object" || game === null ||
+        typeof game.id !== "string" || typeof game.name !== "string" || typeof game.version !== "string" ||
+        typeof candidate.credits !== "number" || !Number.isFinite(candidate.credits)
+    ) {
+        throw new Error(`${context} returned an invalid session response.`);
+    }
+    return value as SessionResponse;
+}
+
 export async function createSession(
     fetchImpl: FetchLike,
     apiBaseUrl: string,
@@ -23,7 +44,7 @@ export async function createSession(
     if (!response.ok) {
         throw new Error(`Failed to create a session (HTTP ${response.status}).`);
     }
-    return (await response.json()) as SessionResponse;
+    return parseSessionResponse(await response.json(), "Session creation");
 }
 
 export async function getSession(
@@ -37,7 +58,7 @@ export async function getSession(
         const body = await safeJson(response) as {code?: string; error?: string} | undefined;
         throw new SessionCommandError(body?.code ?? "transport-error", body?.error ?? `Session restore failed (HTTP ${response.status}).`);
     }
-    return {ok: true, body: (await response.json()) as SessionResponse};
+    return {ok: true, body: parseSessionResponse(await response.json(), "Session restore")};
 }
 
 export async function spin(
@@ -71,7 +92,7 @@ export async function spin(
         const errorBody = (await safeJson(response)) as {error?: string; code?: string; retryDisposition?: unknown; committedProgress?: {roundId: string; cursor: number; requestId: string; nextRequestId?: string}; committedSession?: SessionResponse} | undefined;
         throw new SessionCommandError(errorBody?.code ?? "transport-error", errorBody?.error ?? `Spin failed (HTTP ${response.status}).`, errorBody?.retryDisposition === "safe-to-retry" ? "safe-to-retry" : undefined, errorBody?.committedProgress, errorBody?.committedSession);
     }
-    return (await response.json()) as SessionResponse;
+    return parseSessionResponse(await response.json(), "Spin");
 }
 
 async function safeJson(response: {json(): Promise<unknown>}): Promise<unknown> {
