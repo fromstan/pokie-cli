@@ -46,6 +46,7 @@ import os from "os";
 import path from "path";
 
 import {describeBlueprintHeaderLineBreak} from "../../cli/commands/internal/blueprintHeaderValidation.js";
+import {remapReelStripGenerationDiagnostics} from "../../cli/commands/internal/reelStripGenerationDiagnostics.js";
 import {previewBuildDestination} from "../previewBuildDestination.js";
 import type {StudioHomeService} from "../home/StudioHomeService.js";
 import type {StudioBuildPreviewView} from "../home/StudioBuildPreviewView.js";
@@ -1075,6 +1076,9 @@ export class StudioBlueprintService {
             try {
                 const resolution = this.resolveReelStripGeneration({...blueprint, reelStripGeneration: [rawSpec]} as GameBlueprint);
                 summary = (resolution.success ? resolution.reelStripGeneration?.reels : resolution.reels)?.[0];
+                if (summary !== undefined) {
+                    summary = {...summary, diagnostics: remapReelStripGenerationDiagnostics(summary.diagnostics, reelIndex)};
+                }
             } catch {
                 summary = undefined;
             }

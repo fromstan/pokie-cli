@@ -49,6 +49,24 @@ const impossibleBlueprint: GameBlueprint = {
     ],
 };
 
+const invalidConstraintAtSecondReelBlueprint: GameBlueprint = {
+    info: {id: "sample-slot", name: "Sample Slot", version: "0.1.0"},
+    reels: 2,
+    rows: 3,
+    symbols: ["A"],
+    paytable: {A: {"3": 5}},
+    reelStripGeneration: [
+        {type: "generated", length: 3, symbolCounts: {A: 3}, seed: 1},
+        {
+            type: "generated",
+            length: 3,
+            symbolCounts: {A: 3},
+            seed: 2,
+            constraints: [{type: "stack", minimumLength: 1, maximumSymbolsInWindow: 2}],
+        },
+    ],
+};
+
 function loaderFor(blueprint: unknown): (filePath: string) => unknown {
     return () => blueprint;
 }
@@ -260,6 +278,22 @@ describe("ReelCommand", () => {
             ]),
         );
         expect(JSON.stringify(violations)).not.toContain("ShuffleReelStripGenerationStrategy");
+    });
+
+    it("quotes the targeted reel's real index in a constraint-config error", async () => {
+        const command = new ReelCommand(loaderFor(invalidConstraintAtSecondReelBlueprint));
+
+        const exitCode = await command.run(["generate", "game.json", "--reel", "1", "--format", "json"]);
+
+        expect(exitCode).toBe(1);
+        const parsed = JSON.parse(logSpy.mock.calls[0][0] as string);
+        expect(parsed.reels[0].reelIndex).toBe(1);
+        const messages = (parsed.reels[0].diagnostics as Array<{violations: Array<{message: string}>}>)
+            .flatMap((diagnostic) => diagnostic.violations)
+            .map((violation) => violation.message)
+            .join("\n");
+        expect(messages).toContain("reelStripGeneration[1].constraints");
+        expect(messages).not.toContain("reelStripGeneration[0]");
     });
 
     it("prints a diff count against the existing reelStrips entry when one is present", async () => {
