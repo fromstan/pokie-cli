@@ -749,6 +749,42 @@ describe("ValidateCommand (integration, real PokieGamePackageValidator + fixture
         }
     });
 
+    it("reports unsatisfiable generated reels as validation errors with the failing reel named", async () => {
+        const directory = fs.mkdtempSync(path.join(os.tmpdir(), "pokie-validate-unsat-reels-"));
+        const file = path.join(directory, "unsat.blueprint.json");
+        const model = {...createStarterGameBlueprint()} as Record<string, unknown>;
+        Reflect.deleteProperty(model, "symbolWeights");
+        model.reelStripGeneration = [
+            {
+                type: "generated",
+                length: 4,
+                symbolCounts: {A: 4},
+                seed: 9,
+                maxAttempts: 5,
+                constraints: [{type: "forbiddenSequence", sequence: ["A", "A"], maximumOccurrences: 0}],
+            },
+            ...Array.from({length: 4}, (_, reel) => ({type: "generated", length: 4, symbolCounts: {A: 1, K: 1, Q: 1, J: 1}, seed: 10 + reel})),
+        ];
+        fs.writeFileSync(file, JSON.stringify(model));
+        try {
+            const command = new ValidateCommand(new PokieGamePackageValidator());
+            const exitCode = await command.run([file, "--format", "json"]);
+
+            expect(exitCode).toBe(1);
+            const report = JSON.parse((console.log as jest.Mock).mock.calls.map(call => call[0]).join("\n"));
+            expect(report.valid).toBe(false);
+            expect(report.errors).toEqual(expect.arrayContaining([
+                expect.objectContaining({
+                    code: "blueprint-reelstripgeneration-unsatisfiable",
+                    path: "reelStripGeneration[0]",
+                    message: expect.stringMatching(/reel 0 \(seed 9\) failed after 5 attempt\(s\).*Forbidden sequence/),
+                }),
+            ]));
+        } finally {
+            fs.rmSync(directory, {recursive: true, force: true});
+        }
+    });
+
     it("rejects an --analysis-limit outside the supported range", async () => {
         const command = new ValidateCommand(new PokieGamePackageValidator());
 

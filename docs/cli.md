@@ -2609,6 +2609,10 @@ Checks one supported POKIE project without running a game. `<project>` may be:
 An existing directory without `package.json` is treated as an outcome-library candidate. This means an incomplete
 folder gets the actionable `index.json` diagnostic instead of a package-loading error.
 
+For a Blueprint, generated reels are also resolved once: a reel whose symbol counts/weights, locked positions or
+constraints cannot produce a strip is reported as a `blueprint-reelstripgeneration-unsatisfiable` error (exit `1`),
+matching the materialization `pokie build` would reject. The error names the reel, seed and attempt count.
+
 ```
 pokie validate ./sample-slot
 pokie validate ./game.blueprint.json
