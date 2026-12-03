@@ -10,7 +10,6 @@ import {
     captureInitialPokieSessionState,
     describeUnsupportedProjectOperation,
     GameSessionHandling,
-    InMemoryIdempotencyRepository,
     InMemorySessionRepository,
     InMemoryWallet,
     isWasmComponentFile,
@@ -58,6 +57,7 @@ import {
 } from "@fromstan/pokie-core";
 import {captureCoordinatePublicPayload} from "@fromstan/pokie-core";
 import {deriveDeterministicSeed} from "@fromstan/pokie-core";
+import {createBoundedInMemoryRetention} from "./createBoundedInMemoryRetention.js";
 import crypto from "crypto";
 
 import {StudioRoundRecorder, type StudioRoundOperation, type StudioRoundProvenance} from "./StudioRoundRecorder.js";
@@ -325,13 +325,16 @@ export class StudioPlayService {
         const wallet = new InMemoryWallet();
         const sessionRepository = new InMemorySessionRepository();
         const transactionalWallet = isTransactionalWalletPort(wallet) ? wallet : new TransactionalWalletAdapter(wallet);
-        // Explicit legacy independent-port composition: Studio Play is ephemeral compensation.
+        // Explicit legacy independent-port composition: Studio Play is ephemeral compensation. The
+        // shared retention policy keeps long free-games rounds bounded: every settled subround would
+        // otherwise retain its own growing replay audit and terminal operation record.
+        const retention = createBoundedInMemoryRetention();
         const spinHandler = new SpinCommandHandler(
             game,
             sessionRepository,
             transactionalWallet,
-            new InMemoryIdempotencyRepository(),
-            undefined,
+            retention.idempotencyRepository,
+            retention.spinOperationLog,
             // Safe here specifically because every store above was just constructed fresh, right here,
             // for this session alone -- never shared with another SpinCommandHandler instance in this or
             // any other process (see the class doc comment's own "Multi-instance safety" paragraph).

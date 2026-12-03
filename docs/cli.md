@@ -3454,7 +3454,9 @@ Like `pokie serve`/`pokie dev`, this is a **local/dev tool, not a casino backend
 no authentication, and no operator/integration logic of any kind. Studio's own Play tab drives a real game
 session entirely in-process (never a server, never a host/port a browser could be pointed at) — to actually
 stand up an HTTP server for external clients to hit, use [`pokie serve`](#pokie-serve-packageroot)
-or [`pokie dev`](#pokie-dev-packageroot) directly.
+or [`pokie dev`](#pokie-dev-packageroot) directly. Like those local listeners, Play bounds its historical
+retry/reconciliation retention, so a long free-games round stays responsive; the round being played remains
+fully available to the current Play and Replay views.
 
 The frontend itself is a React + Mantine single-page app built with Vite (`pokie-studio/client/`); its API/
 behavior is exactly what's documented below, unchanged from the sections that follow.

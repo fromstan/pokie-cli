@@ -22,23 +22,36 @@ const blueprint = {
     ],
 };
 
+const longBlueprint = {
+    ...blueprint,
+    info: {id: "studio-long-free-games", name: "Studio Long Free Games", version: "1.0.0"},
+    mechanics: {freeGames: {scatterSymbol: "K", awardsByCount: {3: 10}, maxFreeGames: 50}},
+};
+
 describe("Studio Play composite free-games rounds", () => {
     let workDir: string;
     let packageDir: string;
+    let longPackageDir: string;
 
-    beforeAll(async () => {
-        workDir = fs.mkdtempSync(path.join(os.tmpdir(), "pokie-studio-composite-free-games-"));
-        const blueprintPath = path.join(workDir, "game.blueprint.json");
-        packageDir = path.join(workDir, "package");
-        fs.writeFileSync(blueprintPath, JSON.stringify(blueprint));
+    async function build(name: string, design: typeof blueprint): Promise<string> {
+        const blueprintPath = path.join(workDir, `${name}.blueprint.json`);
+        const packagePath = path.join(workDir, name);
+        fs.writeFileSync(blueprintPath, JSON.stringify(design));
         const exitCode = await new BuildCommand("test", undefined, undefined, undefined, undefined, undefined, CORE_ROOT).run([
             blueprintPath,
             "--target",
             "tsPackage",
             "--out",
-            packageDir,
+            packagePath,
         ]);
         expect(exitCode).toBe(0);
+        return packagePath;
+    }
+
+    beforeAll(async () => {
+        workDir = fs.mkdtempSync(path.join(os.tmpdir(), "pokie-studio-composite-free-games-"));
+        packageDir = await build("package", blueprint);
+        longPackageDir = await build("long-package", longBlueprint);
     }, 120000);
 
     afterAll(() => {
@@ -82,6 +95,30 @@ describe("Studio Play composite free-games rounds", () => {
         expect(winning.scenario?.matched).toBe(true);
         expect(winning.session.logicalRound?.status).toBe("completed");
         expect(winning.session.freeGamesNum).toBe(winning.session.freeGamesSum);
+        await service.reset();
+    }, 60000);
+
+    it("settles a long free-games round without retaining quadratic history", async () => {
+        const service = new StudioPlayService();
+        const created = await service.newSession(longPackageDir, "long-free-games");
+        expect(created.status).toBe("ok");
+        if (created.status !== "ok") return;
+
+        const started = Date.now();
+        const spun = await service.spin(created.session.sessionId, "spin", 1, "base", {
+            requestId: "studio-long-free-games",
+            delivery: "composite",
+        });
+        expect(spun.status).toBe("ok");
+        if (spun.status !== "ok") return;
+
+        const elapsed = Date.now() - started;
+        expect(spun.session.logicalRound?.status).toBe("completed");
+        expect(spun.session.logicalRound?.cursor).toBeGreaterThan(40);
+        expect(spun.session.freeGamesNum).toBe(spun.session.freeGamesSum);
+        // The unbounded history took more than a minute and multiple gigabytes; the compacted
+        // retention keeps this in the low single-digit seconds. Leave generous headroom for CI.
+        expect(elapsed).toBeLessThan(45000);
         await service.reset();
     }, 60000);
 });
