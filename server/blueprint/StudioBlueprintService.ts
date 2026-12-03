@@ -576,6 +576,16 @@ export class StudioBlueprintService {
             const result: StudioBlueprintSaveManagedView = {status: "error", error: variantErrors.join("; ")};
             return sourceWorkbookPath === undefined ? result : Promise.resolve(result);
         }
+        // A managed save publishes a real Blueprint Project immediately, so a structurally invalid
+        // draft must never reach the destination writer and then fail registration as a 500. Validation
+        // is the same boundary the editor's own /validate endpoint uses; domain warnings remain allowed.
+        const validationErrors = isPlainObject(blueprint)
+            ? this.blueprintValidator.validate(blueprint).filter(issue => issue.severity === "error")
+            : [];
+        if (validationErrors.length > 0) {
+            const result: StudioBlueprintSaveManagedView = {status: "error", error: validationErrors[0].message};
+            return sourceWorkbookPath === undefined ? result : Promise.resolve(result);
+        }
         // PAR-backed first saves are a real artifact publication, not an
         // editor-local JSON write with copied diagnostics.  The async branch
         // below prepares and executes the same byte/destination-bound
