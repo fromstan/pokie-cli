@@ -112,7 +112,16 @@ export class StudioWasmBrowserService {
         if (!lease || lease.owner !== value.owner || lease.artifact.generation !== value.generation || lease.artifact.manifest.artifact!.sha256 !== value.artifactIdentity) return {status: 409, body: {error: "The WASM execution owner, generation or build changed. Retry from the current Project."}};
         const job = this.jobs.get(lease.job.projectId, lease.job.id)!;
         if (route[2] === "finish") {
-            lease.publication ??= this.finish(lease, value, context, isCurrent);
+            // A malformed first finish must not poison the lease with its rejected promise: the
+            // browser can observe the diagnostic, terminate the Worker, and retry with cleanup.
+            if (value.cleanup !== true) throw new Error("Terminate the owned Worker before publishing its terminal result.");
+            if (lease.publication === undefined) {
+                const publication = this.finish(lease, value, context, isCurrent);
+                lease.publication = publication;
+                void publication.catch(() => {
+                    if (lease.publication === publication) lease.publication = undefined;
+                });
+            }
             return lease.publication;
         }
         if (context !== lease.context || !this.accepting) this.jobs.cancel(job.projectId, job.id);
