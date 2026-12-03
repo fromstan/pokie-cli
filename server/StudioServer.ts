@@ -111,6 +111,7 @@ import {validateNativeBrowseRequest, NativeBrowseRequestInput} from "./home/vali
 import {generationRequestKey, StudioOutcomeLibraryGenerateService} from "./outcomeLibrary/StudioOutcomeLibraryGenerateService.js";
 import type {StudioOutcomeLibraryGenerateEstimateView} from "./outcomeLibrary/StudioOutcomeLibraryGenerateEstimateView.js";
 import {StudioOutcomeLibraryGenerateJobService} from "./outcomeLibrary/StudioOutcomeLibraryGenerateJobService.js";
+import {matchOutcomeLibraryGenerationJobRoute} from "./outcomeLibrary/outcomeLibraryGenerationJobRoute.js";
 import {
     validateOutcomeLibraryGenerateEstimateRequest,
     OutcomeLibraryGenerateEstimateRequestInput,
@@ -1621,9 +1622,9 @@ export class StudioServer implements StudioServerHandling {
             return;
         }
 
-        const outcomeLibraryJobRoute = (/^\/api\/project\/outcome-libraries\/generate\/jobs\/([^/]+)(?:\/(cancel|resume))?$/).exec(url.pathname);
-        if (outcomeLibraryJobRoute !== null) {
-            await this.handleOutcomeLibraryGenerationJob(req, method, res, outcomeLibraryJobRoute[1], outcomeLibraryJobRoute[2] as "cancel" | "resume" | undefined);
+        const outcomeLibraryJobRoute = matchOutcomeLibraryGenerationJobRoute(url.pathname);
+        if (outcomeLibraryJobRoute !== undefined) {
+            await this.handleOutcomeLibraryGenerationJob(req, method, res, outcomeLibraryJobRoute.id, outcomeLibraryJobRoute.action);
             return;
         }
 
