@@ -73,6 +73,7 @@ import {StudioBuildCheckWorker} from "./build/StudioBuildCheckWorker.js";
 import {StudioBuildCheckCleanupError} from "./build/StudioBuildChecking.js";
 import {StudioBuildService} from "./build/StudioBuildService.js";
 import {matchArtifactBuildJobRoute} from "./build/artifactBuildJobRoute.js";
+import {preparedStakeDestinationMatches} from "./build/preparedStakeDestinationMatches.js";
 import {validateBuildRequest, BuildRequestInput} from "./build/validateBuildRequest.js";
 import {buildProjectGameModel} from "./blueprint/buildProjectGameModel.js";
 import {duplicateProjectName} from "./blueprint/duplicateProjectName.js";
@@ -4190,7 +4191,7 @@ export class StudioServer implements StudioServerHandling {
                 return;
             }
             const preparedDestination = this.artifactBuildService.preparedStakeProjectionDestination(this.currentContext.projectRoot, validated.preparedOperationId);
-            if (preparedDestination === undefined || (validated.outDir !== undefined && validated.outDir !== preparedDestination)) {
+            if (preparedDestination === undefined || !preparedStakeDestinationMatches(validated.outDir, preparedDestination)) {
                 this.sendJson(res, 409, {error: "The prepared Stake operation is stale or names a different destination. Refresh the check before building."});
                 return;
             }
