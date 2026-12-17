@@ -68,6 +68,7 @@ import {projectRevision} from "@fromstan/pokie-core";
 import crypto from "crypto";
 import fs from "fs";
 import http, {IncomingMessage, ServerResponse} from "http";
+import os from "os";
 import path from "path";
 import {StudioBuildCheckWorker} from "./build/StudioBuildCheckWorker.js";
 import {StudioBuildCheckCleanupError} from "./build/StudioBuildChecking.js";
@@ -78,6 +79,7 @@ import {validateBuildRequest, BuildRequestInput} from "./build/validateBuildRequ
 import {buildProjectGameModel} from "./blueprint/buildProjectGameModel.js";
 import {duplicateProjectName} from "./blueprint/duplicateProjectName.js";
 import {StudioBlueprintService} from "./blueprint/StudioBlueprintService.js";
+import {serializeGameBlueprint} from "./blueprint/serializeGameBlueprint.js";
 import {validateBlueprintBuildRequest, BlueprintBuildRequestInput} from "./blueprint/validateBlueprintBuildRequest.js";
 import {validateBlueprintValidationRequest, BlueprintValidationRequestInput} from "./blueprint/validateBlueprintValidationRequest.js";
 import {validateLoadBlueprintRequest, LoadBlueprintRequestInput} from "./blueprint/validateLoadBlueprintRequest.js";
@@ -340,6 +342,9 @@ export class StudioServer implements StudioServerHandling {
     // outcome-source sample route and handleListRecentSpins().
     private readonly roundRecorder: StudioRoundRecorder;
     private readonly playService: StudioPlayService;
+    // A separate Play service for Design Game's Preview step. Draft previews materialize a temporary
+    // Blueprint document without touching the saved project or sharing the project Play session.
+    private readonly previewPlayService: StudioPlayService;
     private readonly deploymentService: StudioDeploymentService;
     private readonly outcomeLibraryGenerateService: StudioOutcomeLibraryGenerateService;
     private readonly outcomeLibraryGenerateJobService: StudioOutcomeLibraryGenerateJobService;
@@ -470,6 +475,9 @@ export class StudioServer implements StudioServerHandling {
         this.playService =
             options.playService ??
             new StudioPlayService(this.loadGame, this.resolveRuntimePackageRoot, this.pokieVersion, undefined, undefined, undefined, this.roundRecorder);
+        this.previewPlayService =
+            options.previewPlayService ??
+            new StudioPlayService(this.loadGame, this.resolveRuntimePackageRoot, this.pokieVersion);
         this.outcomeLibraryGenerateService = options.outcomeLibraryGenerateService ?? new StudioOutcomeLibraryGenerateService(this.pokieVersion, loadCurrentProjectGame);
         this.outcomeLibraryGenerateJobService = new StudioOutcomeLibraryGenerateJobService(this.outcomeLibraryGenerateService);
         this.outcomeLibraryGenerateJobService.attachJobService(this.jobService);
@@ -642,6 +650,7 @@ export class StudioServer implements StudioServerHandling {
         // Never holds an OS port (see StudioPlayService's own doc comment), but still discards whatever
         // session was active.
         await this.playService.reset();
+        await this.previewPlayService.reset();
         // A host-owned cached package snapshot is safe to remove only after every session/executor
         // above has drained. Cleanup failure must not hide an otherwise graceful shutdown marker.
         await this.disposeRuntime?.().catch(() => undefined);
@@ -1370,6 +1379,17 @@ export class StudioServer implements StudioServerHandling {
             return;
         }
 
+        if (method === "POST" && url.pathname === "/api/home/blueprints/preview-play/session") {
+            await this.handlePreviewPlayNewSession(req, res);
+            return;
+        }
+
+        const previewPlaySpinSessionId = this.matchPreviewPlaySpinRoute(url.pathname);
+        if (previewPlaySpinSessionId !== undefined && method === "POST") {
+            await this.handlePreviewPlaySpin(req, res, previewPlaySpinSessionId);
+            return;
+        }
+
         if (method === "POST" && url.pathname === "/api/projects/close") {
             const body = await this.readJsonBody(req);
             const confirmed = (body as {confirmActiveJobs?: unknown} | undefined)?.confirmActiveJobs === true;
@@ -1385,6 +1405,7 @@ export class StudioServer implements StudioServerHandling {
                 // Invalidate admitted mutations before awaiting runtime teardown.
                 await this.cancelActiveJobsForOldProject();
                 await this.playService.reset();
+                await this.previewPlayService.reset();
                 await Promise.all([...this.playPreparations]);
                 // Retained immutable results remain inspectable after leaving the active project.
                 this.currentContext = {mode: "home"};
@@ -1916,6 +1937,22 @@ export class StudioServer implements StudioServerHandling {
             segments[5] === "find-free-games-win"
         ) {
             return this.decodeRouteId(segments[4]);
+        }
+        return undefined;
+    }
+
+    private matchPreviewPlaySpinRoute(pathname: string): string | undefined {
+        const segments = pathname.split("/").filter((segment) => segment.length > 0);
+        if (
+            segments.length === 7 &&
+            segments[0] === "api" &&
+            segments[1] === "home" &&
+            segments[2] === "blueprints" &&
+            segments[3] === "preview-play" &&
+            segments[4] === "sessions" &&
+            segments[6] === "spin"
+        ) {
+            return this.decodeRouteId(segments[5]);
         }
         return undefined;
     }
@@ -2625,24 +2662,38 @@ export class StudioServer implements StudioServerHandling {
 
     private handleSymbolArtwork(res: ServerResponse, url: URL): void {
         const blueprintPath = this.activeBlueprintDocumentPath();
+        const requestedReference = url.searchParams.get("path");
         if (blueprintPath === undefined) {
             // Artwork is optional presentation metadata. A package project (or any project without
             // an active Blueprint) has no artwork map, so the map request is an ordinary empty
-            // answer. Reserve 404 for an actual image reference that cannot be served.
-            if (url.searchParams.get("path") === null) {
+            // answer. Reserve 404 for an actual image reference that cannot be served, except for a
+            // staged browser upload belonging to the current unsaved Design draft.
+            if (requestedReference === null) {
                 this.sendJson(res, 200, {artwork: {}});
                 return;
             }
-            this.sendJson(res, 404, {error: "No active project artwork."});
+            const staged = this.blueprintService.resolveStagedSymbolArtwork(requestedReference);
+            if (staged === undefined) {
+                this.sendJson(res, 404, {error: "No active project artwork."});
+                return;
+            }
+            res.writeHead(200, {"Content-Type": "image/png", "Cache-Control": "no-store"});
+            res.end(fs.readFileSync(staged));
             return;
         }
         const artwork = this.blueprintService.getSymbolArtwork(blueprintPath);
-        const reference = url.searchParams.get("path");
+        const reference = requestedReference;
         if (reference === null) {
             this.sendJson(res, 200, {artwork});
             return;
         }
         if (!Object.values(artwork).includes(reference)) {
+            const staged = this.blueprintService.resolveStagedSymbolArtwork(reference);
+            if (staged !== undefined) {
+                res.writeHead(200, {"Content-Type": "image/png", "Cache-Control": "no-store"});
+                res.end(fs.readFileSync(staged));
+                return;
+            }
             this.sendJson(res, 404, {error: "Symbol artwork is missing or invalid."});
             return;
         }
@@ -4736,6 +4787,92 @@ export class StudioServer implements StudioServerHandling {
         if (!this.stopping && !this.authoredRuntimeRefresh && this.validationTransitions === 0) return false;
         this.sendJson(res, 409, {error: "Project runtime is changing. Create a new Play session after it finishes."});
         return true;
+    }
+
+    // Design Game's Preview step: play the in-memory draft without saving it. The draft is written to
+    // a private temp Blueprint document only for the materialize-and-load boundary, then removed;
+    // the loaded session stays in previewPlayService and never touches the saved project or the
+    // project Play session's recorded history.
+    private async handlePreviewPlayNewSession(req: IncomingMessage, res: ServerResponse): Promise<void> {
+        if (this.rejectPlayDuringTransition(res)) return;
+        const body = await this.readJsonBody(req);
+        let blueprintRequest;
+        let playRequest;
+        try {
+            blueprintRequest = validateBlueprintValidationRequest((body ?? {}) as BlueprintValidationRequestInput);
+            playRequest = validatePlaySessionRequest((body ?? {}) as PlaySessionRequestInput);
+        } catch (error) {
+            this.sendJson(res, 400, {error: error instanceof Error ? error.message : String(error)});
+            return;
+        }
+        const validation = this.blueprintService.validate(blueprintRequest.blueprint);
+        if (validation.status !== "ok") {
+            const message = validation.status === "invalid" ? validation.errors[0]?.message : undefined;
+            this.sendJson(res, 200, {status: "failed", error: message ?? "Fix the design before previewing it."});
+            return;
+        }
+        let temporaryDirectory: string | undefined;
+        const controller = new AbortController();
+        const abort = (): void => controller.abort();
+        req.once("aborted", abort);
+        res.once("close", abort);
+        try {
+            temporaryDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "pokie-studio-preview-"));
+            const temporaryBlueprint = path.join(temporaryDirectory, "draft.blueprint.json");
+            fs.writeFileSync(temporaryBlueprint, serializeGameBlueprint(blueprintRequest.blueprint), {encoding: "utf8", flag: "wx"});
+            const preparation = this.previewPlayService.newSession(temporaryBlueprint, playRequest.seed, playRequest.modeName, {
+                signal: controller.signal,
+                ...(playRequest.startingCredits === undefined ? {} : {startingCredits: playRequest.startingCredits}),
+            });
+            this.playPreparations.add(preparation);
+            let result;
+            try {
+                result = await preparation;
+            } finally {
+                this.playPreparations.delete(preparation);
+            }
+            if (result.status === "ok") {
+                this.sendJson(res, 201, {status: "ok", session: result.session});
+                return;
+            }
+            this.sendJson(res, 200, {status: "failed", error: result.error});
+        } catch (error) {
+            this.sendJson(res, 200, {status: "failed", error: error instanceof Error ? error.message : String(error)});
+        } finally {
+            req.off("aborted", abort);
+            res.off("close", abort);
+            if (temporaryDirectory !== undefined) {
+                fs.rmSync(temporaryDirectory, {recursive: true, force: true});
+            }
+        }
+    }
+
+    private async handlePreviewPlaySpin(req: IncomingMessage, res: ServerResponse, sessionId: string): Promise<void> {
+        if (this.rejectPlayDuringTransition(res)) return;
+        let validated;
+        try {
+            const body = await this.readJsonBody(req);
+            validated = validatePlaySpinRequest((body ?? {}) as PlaySpinRequestInput);
+        } catch (error) {
+            this.sendJson(res, 400, {code: "invalid-command", error: error instanceof Error ? error.message : String(error)});
+            return;
+        }
+        const disconnect = new AbortController();
+        const abortDelivery = (): void => disconnect.abort();
+        req.once("aborted", abortDelivery);
+        res.once("close", abortDelivery);
+        let result: StudioPlaySpinResult;
+        try {
+            result = await this.previewPlayService.spin(sessionId, "spin", validated.bet, validated.mode, validated, disconnect.signal);
+        } finally {
+            req.off("aborted", abortDelivery);
+            res.off("close", abortDelivery);
+        }
+        if (result.status === "ok") {
+            this.sendJson(res, 200, {status: "ok", session: result.session});
+            return;
+        }
+        this.sendPlayErrorResult(res, sessionId, result);
     }
 
     private async handlePlayNewSession(req: IncomingMessage, res: ServerResponse): Promise<void> {

@@ -747,6 +747,22 @@ export class StudioBlueprintService {
         }
     }
 
+    // Unsaved Design drafts keep browser-uploaded artwork staged until Save publishes it beside the
+    // Blueprint; previews of that draft still resolve the same safe reference through this lookup.
+    public resolveStagedSymbolArtwork(reference: string): string | undefined {
+        if (!isSafeSymbolArtworkReference(reference)) return undefined;
+        const staged = this.stagedArtwork.get(reference);
+        if (staged === undefined) return undefined;
+        try {
+            const stat = fs.statSync(staged);
+            return stat.isFile() && stat.size <= MAX_SYMBOL_ARTWORK_BYTES && fs.readFileSync(staged).subarray(0, PNG_SIGNATURE.length).equals(PNG_SIGNATURE)
+                ? staged
+                : undefined;
+        } catch {
+            return undefined;
+        }
+    }
+
     public resolveSymbolArtwork(blueprintPath: string, reference: string): string | undefined {
         if (!isSafeSymbolArtworkReference(reference)) {
             return undefined;
