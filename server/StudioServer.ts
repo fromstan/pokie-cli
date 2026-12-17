@@ -108,6 +108,7 @@ import {validateFairnessVerifyRequest, FairnessVerifyRequestInput} from "./fairn
 import {StudioFsBrowseService} from "./home/StudioFsBrowseService.js";
 import {StudioHomeService} from "./home/StudioHomeService.js";
 import {StudioNativePickerService} from "./home/StudioNativePickerService.js";
+import {StudioUploadService, type StudioUploadRequest} from "./home/StudioUploadService.js";
 import {validateNativeBrowseRequest, NativeBrowseRequestInput} from "./home/validateNativeBrowseRequest.js";
 import {generationRequestKey, StudioOutcomeLibraryGenerateService} from "./outcomeLibrary/StudioOutcomeLibraryGenerateService.js";
 import type {StudioOutcomeLibraryGenerateEstimateView} from "./outcomeLibrary/StudioOutcomeLibraryGenerateEstimateView.js";
@@ -285,6 +286,9 @@ export class StudioServer implements StudioServerHandling {
     private readonly homeService: StudioHomeService;
     private readonly fsBrowseService: StudioFsBrowseService;
     private readonly nativePickerService: StudioNativePickerService;
+    // Browser-selected uploads for sessions that cannot show a native OS dialog on the server (a
+    // headless/remote host). Files land only under this service's own temporary uploads root.
+    private readonly uploadService = new StudioUploadService();
     // Gates the native picker endpoints below to a "confirmed local" caller -- see isLoopbackRequest's
     // own doc comment. Injectable (defaults to the real isLoopbackRequest) since a test's own HTTP
     // client always connects over loopback, the same as a genuinely local caller, so exercising the
@@ -1255,6 +1259,11 @@ export class StudioServer implements StudioServerHandling {
 
         if (method === "POST" && url.pathname === "/api/home/fs/native-browse") {
             await this.handleHomeFsNativeBrowse(req, res);
+            return;
+        }
+
+        if (method === "POST" && url.pathname === "/api/home/fs/upload") {
+            await this.handleHomeFsUpload(req, res);
             return;
         }
 
@@ -2334,6 +2343,19 @@ export class StudioServer implements StudioServerHandling {
         }
 
         this.sendJson(res, 200, await this.nativePickerService.pick(validated));
+    }
+
+    // Browser-side file selection for sessions where the server cannot show a native OS dialog (a
+    // headless or remote host). The browser sends the bytes in bounded batches; the upload service
+    // writes only under its own temporary root and returns that path for the existing path-based APIs.
+    // Same-origin write protection is already enforced by assertTrustedApiRequest before this route.
+    private async handleHomeFsUpload(req: IncomingMessage, res: ServerResponse): Promise<void> {
+        const body = await this.readJsonBody(req);
+        if (body === undefined || body === null || typeof body !== "object" || Array.isArray(body)) {
+            this.sendJson(res, 400, {error: "Expected an upload request object."});
+            return;
+        }
+        this.sendJson(res, 200, this.uploadService.upload(body as StudioUploadRequest));
     }
 
     // Opens a build's output directory in the OS file manager, on the machine running Studio's server —
