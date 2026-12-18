@@ -73,6 +73,8 @@ export type StudioPlaySessionOptions = {
     readonly bet?: number;
     /** Play tab's current bet-mode choice for a scenario search's real spins. */
     readonly mode?: string;
+    /** Optional exact matching-symbol count for a draft Preview scenario search. */
+    readonly matchCount?: number;
     /**
      * Preview-only starting balance for a new Play session. This is a testing affordance (rare
      * free-game/bonus searches can otherwise run out of the game's default credits), never a real
@@ -641,11 +643,18 @@ export class StudioPlayService {
         if (this.active !== undefined && this.active.kind === "runtime" && !this.supportsSymbolWinSearch(this.active.session)) {
             return Promise.resolve({status: "error", error: "This game doesn't report per-symbol win details, so Find symbol win isn't available for it."});
         }
+        const strategy = () => {
+            const next = new PlayUntilSymbolWinStrategy(symbolId);
+            if (options.matchCount !== undefined) next.setExactNumberOfWinningSymbols(options.matchCount);
+            return next;
+        };
         return this.spinUntilMatch(
             sessionId,
             "find-symbol-win",
-            (session) => !new PlayUntilSymbolWinStrategy(symbolId).canPlayNextSimulationRound(session as unknown as VideoSlotSessionHandling<string>),
-            (artifact) => artifact.wins.some((win) => win.symbolId === symbolId), options.signal, options.onProgress, options.bet, options.mode, symbolId,
+            (session) => !strategy().canPlayNextSimulationRound(session as unknown as VideoSlotSessionHandling<string>),
+            (artifact) => artifact.wins.some((win) => win.symbolId === symbolId
+                && (options.matchCount === undefined || win.winningPositions.length === options.matchCount)),
+            options.signal, options.onProgress, options.bet, options.mode, symbolId,
         );
     }
 

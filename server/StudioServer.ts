@@ -1390,6 +1390,12 @@ export class StudioServer implements StudioServerHandling {
             return;
         }
 
+        const previewPlayScenario = this.matchPreviewPlayScenarioRoute(url.pathname);
+        if (previewPlayScenario !== undefined && method === "POST") {
+            await this.handlePreviewPlayScenario(req, res, previewPlayScenario.sessionId, previewPlayScenario.action);
+            return;
+        }
+
         if (method === "POST" && url.pathname === "/api/projects/close") {
             const body = await this.readJsonBody(req);
             const confirmed = (body as {confirmActiveJobs?: unknown} | undefined)?.confirmActiveJobs === true;
@@ -1953,6 +1959,24 @@ export class StudioServer implements StudioServerHandling {
             segments[6] === "spin"
         ) {
             return this.decodeRouteId(segments[5]);
+        }
+        return undefined;
+    }
+
+    private matchPreviewPlayScenarioRoute(pathname: string): {sessionId: string; action: "find-any-win" | "find-symbol-win" | "find-free-games" | "find-free-games-win"} | undefined {
+        const segments = pathname.split("/").filter((segment) => segment.length > 0);
+        if (
+            segments.length === 7 &&
+            segments[0] === "api" &&
+            segments[1] === "home" &&
+            segments[2] === "blueprints" &&
+            segments[3] === "preview-play" &&
+            segments[4] === "sessions" &&
+            segments[6] !== "spin" &&
+            (segments[6] === "find-any-win" || segments[6] === "find-symbol-win" || segments[6] === "find-free-games" || segments[6] === "find-free-games-win")
+        ) {
+            const sessionId = this.decodeRouteId(segments[5]);
+            if (sessionId !== undefined) return {sessionId, action: segments[6]};
         }
         return undefined;
     }
@@ -4870,6 +4894,55 @@ export class StudioServer implements StudioServerHandling {
         }
         if (result.status === "ok") {
             this.sendJson(res, 200, {status: "ok", session: result.session});
+            return;
+        }
+        this.sendPlayErrorResult(res, sessionId, result);
+    }
+
+    private async handlePreviewPlayScenario(
+        req: IncomingMessage,
+        res: ServerResponse,
+        sessionId: string,
+        action: "find-any-win" | "find-symbol-win" | "find-free-games" | "find-free-games-win",
+    ): Promise<void> {
+        if (this.rejectPlayDuringTransition(res)) return;
+        const body = await this.readJsonBody(req);
+        const disconnect = new AbortController();
+        const abortDelivery = (): void => disconnect.abort();
+        req.once("aborted", abortDelivery);
+        res.once("close", abortDelivery);
+        let result: StudioPlaySpinResult;
+        try {
+            if (action === "find-symbol-win") {
+                const validated = validatePlayFindSymbolWinRequest((body ?? {}) as PlayFindSymbolWinRequestInput);
+                const rawMatchCount = (body as {matchCount?: unknown} | null)?.matchCount;
+                const matchCount = typeof rawMatchCount === "number" && Number.isInteger(rawMatchCount) && rawMatchCount > 0
+                    ? rawMatchCount
+                    : undefined;
+                result = await this.previewPlayService.findSymbolWin(sessionId, validated.symbolId, {
+                    ...(validated.bet === undefined ? {} : {bet: validated.bet}),
+                    ...(validated.mode === undefined ? {} : {mode: validated.mode}),
+                    ...(matchCount === undefined ? {} : {matchCount}),
+                    signal: disconnect.signal,
+                });
+            } else {
+                const validated = validatePlayScenarioRequest((body ?? {}) as PlayScenarioRequestInput);
+                const options = {...validated, signal: disconnect.signal};
+                result = action === "find-free-games"
+                    ? await this.previewPlayService.findFreeGames(sessionId, options)
+                    : action === "find-free-games-win"
+                        ? await this.previewPlayService.findFreeGamesWin(sessionId, options)
+                        : await this.previewPlayService.findAnyWin(sessionId, options);
+            }
+        } catch (error) {
+            this.sendJson(res, 400, {code: "invalid-command", error: error instanceof Error ? error.message : String(error)});
+            return;
+        } finally {
+            req.off("aborted", abortDelivery);
+            res.off("close", abortDelivery);
+        }
+        if (result.status === "ok") {
+            this.sendJson(res, 200, {status: "ok", session: result.session, ...(result.scenario === undefined ? {} : {scenario: result.scenario})});
             return;
         }
         this.sendPlayErrorResult(res, sessionId, result);
