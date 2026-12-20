@@ -79,6 +79,7 @@ import {validateBuildRequest, BuildRequestInput} from "./build/validateBuildRequ
 import {buildProjectGameModel} from "./blueprint/buildProjectGameModel.js";
 import {duplicateProjectName} from "./blueprint/duplicateProjectName.js";
 import {StudioBlueprintService} from "./blueprint/StudioBlueprintService.js";
+import type {StudioBlueprintMathSnapshotJobView, StudioBlueprintMathSnapshotView} from "./blueprint/StudioBlueprintMathPreviewView.js";
 import {serializeGameBlueprint} from "./blueprint/serializeGameBlueprint.js";
 import {validateBlueprintBuildRequest, BlueprintBuildRequestInput} from "./blueprint/validateBlueprintBuildRequest.js";
 import {validateBlueprintValidationRequest, BlueprintValidationRequestInput} from "./blueprint/validateBlueprintValidationRequest.js";
@@ -312,6 +313,18 @@ export class StudioServer implements StudioServerHandling {
     // returns the complete result; this side channel lets the browser show real raw-combination
     // progress while that request is running.
     private readonly blueprintMathPreviewProgress = new Map<string, {processed: string; total: string}>();
+    // Background Math snapshot jobs survive browser tab switches, phone lock and request disconnects.
+    // Jobs live in memory for a bounded retention window; the client polls only for status/results.
+    private readonly blueprintMathSnapshotJobs = new Map<string, {
+        readonly id: string;
+        readonly controller: AbortController;
+        status: "running" | "completed" | "failed" | "cancelled";
+        progress: {processed: string; total: string};
+        result?: StudioBlueprintMathSnapshotView;
+        error?: string;
+        readonly createdAt: number;
+        completedAt?: number;
+    }>();
     private readonly loadGame: typeof loadPokieGame;
     private readonly disposeRuntime: (() => Promise<void>) | undefined;
     // Crosses from "the projectRoot a direct `pokie <path>`/`pokie studio <path>` launch was given" to
@@ -1366,6 +1379,17 @@ export class StudioServer implements StudioServerHandling {
 
         if (method === "POST" && url.pathname === "/api/home/blueprints/math-snapshot") {
             await this.handleBlueprintMathSnapshot(req, res);
+            return;
+        }
+
+        const mathSnapshotJobMatch = (/^\/api\/home\/blueprints\/math-snapshot\/([^/]+)$/).exec(url.pathname);
+        if (mathSnapshotJobMatch !== null && (method === "GET" || method === "DELETE")) {
+            const jobId = decodeURIComponent(mathSnapshotJobMatch[1]!);
+            if (method === "GET") {
+                this.handleBlueprintMathSnapshotJobStatus(res, jobId);
+            } else {
+                this.handleBlueprintMathSnapshotJobCancel(res, jobId);
+            }
             return;
         }
 
@@ -2845,6 +2869,41 @@ export class StudioServer implements StudioServerHandling {
         }
     }
 
+    private pruneBlueprintMathSnapshotJobs(): void {
+        const now = Date.now();
+        for (const [id, job] of this.blueprintMathSnapshotJobs) {
+            if (job.status !== "running" && now - (job.completedAt ?? job.createdAt) > 30 * 60 * 1000) {
+                this.blueprintMathSnapshotJobs.delete(id);
+            }
+        }
+        while (this.blueprintMathSnapshotJobs.size >= 32) {
+            const oldest = [...this.blueprintMathSnapshotJobs.values()]
+                .filter((job) => job.status !== "running")
+                .sort((left, right) => left.createdAt - right.createdAt)[0];
+            if (oldest === undefined) break;
+            this.blueprintMathSnapshotJobs.delete(oldest.id);
+        }
+    }
+
+    private describeBlueprintMathSnapshotJob(job: {
+        readonly id: string;
+        status: "running" | "completed" | "failed" | "cancelled";
+        progress: {processed: string; total: string};
+        result?: StudioBlueprintMathSnapshotView;
+        error?: string;
+    }): StudioBlueprintMathSnapshotJobView {
+        if (job.status === "running") {
+            return {status: "running", jobId: job.id, progress: {...job.progress}};
+        }
+        if (job.status === "completed" && job.result !== undefined) {
+            return {status: "completed", jobId: job.id, progress: {...job.progress}, result: job.result};
+        }
+        if (job.status === "cancelled") {
+            return {status: "cancelled", jobId: job.id};
+        }
+        return {status: "failed", jobId: job.id, error: job.error ?? "The math snapshot calculation failed."};
+    }
+
     private async handleBlueprintMathSnapshot(req: IncomingMessage, res: ServerResponse): Promise<void> {
         const body = await this.readJsonBody(req);
         let validated;
@@ -2858,39 +2917,73 @@ export class StudioServer implements StudioServerHandling {
         const sampleRounds = typeof rawSampleRounds === "number" && Number.isFinite(rawSampleRounds)
             ? Math.floor(rawSampleRounds)
             : 200_000;
-
-        const controller = new AbortController();
-        const abort = (): void => controller.abort();
-        const abortOnResponseClose = (): void => {
-            if (!res.writableEnded) controller.abort();
+        this.pruneBlueprintMathSnapshotJobs();
+        const jobId = crypto.randomUUID();
+        const job: {
+            readonly id: string;
+            readonly controller: AbortController;
+            status: "running" | "completed" | "failed" | "cancelled";
+            progress: {processed: string; total: string};
+            result?: StudioBlueprintMathSnapshotView;
+            error?: string;
+            readonly createdAt: number;
+            completedAt?: number;
+        } = {
+            id: jobId,
+            controller: new AbortController(),
+            status: "running",
+            progress: {processed: "0", total: "0"},
+            createdAt: Date.now(),
         };
-        req.once("aborted", abort);
-        res.once("close", abortOnResponseClose);
-        const requestId = validated.requestId;
-        let progressActive = requestId !== undefined;
-        if (requestId !== undefined) {
-            this.blueprintMathPreviewProgress.set(requestId, {processed: "0", total: "0"});
+        this.blueprintMathSnapshotJobs.set(jobId, job);
+        // Detached from this HTTP response on purpose: closing, hiding or reloading the browser tab must
+        // not cancel a long calculation. The client polls job status and can still cancel explicitly.
+        void this.blueprintService.previewMathSnapshot(
+            validated.blueprint,
+            sampleRounds,
+            job.controller.signal,
+            (processed, total) => {
+                if (job.status === "running") {
+                    job.progress = {processed: processed.toString(), total: total.toString()};
+                }
+            },
+        ).then((result) => {
+            if (job.status !== "running") return;
+            job.result = result;
+            job.status = "completed";
+            job.completedAt = Date.now();
+        }).catch((error: unknown) => {
+            if (job.status !== "running") return;
+            job.status = "failed";
+            job.error = error instanceof Error ? error.message : String(error);
+            job.completedAt = Date.now();
+        });
+        this.sendJson(res, 200, this.describeBlueprintMathSnapshotJob(job));
+    }
+
+    private handleBlueprintMathSnapshotJobStatus(res: ServerResponse, jobId: string): void {
+        this.pruneBlueprintMathSnapshotJobs();
+        const job = this.blueprintMathSnapshotJobs.get(jobId);
+        if (job === undefined) {
+            this.sendJson(res, 404, {error: "Math snapshot job not found or expired. Start a new calculation."});
+            return;
         }
-        try {
-            const view = await this.blueprintService.previewMathSnapshot(
-                validated.blueprint,
-                sampleRounds,
-                controller.signal,
-                requestId === undefined
-                    ? undefined
-                    : (processed, total) => {
-                        if (progressActive) {
-                            this.blueprintMathPreviewProgress.set(requestId, {processed: processed.toString(), total: total.toString()});
-                        }
-                    },
-            );
-            if (!controller.signal.aborted) this.sendJson(res, 200, view);
-        } finally {
-            progressActive = false;
-            if (requestId !== undefined) this.blueprintMathPreviewProgress.delete(requestId);
-            req.off("aborted", abort);
-            res.off("close", abortOnResponseClose);
+        this.sendJson(res, 200, this.describeBlueprintMathSnapshotJob(job));
+    }
+
+    private handleBlueprintMathSnapshotJobCancel(res: ServerResponse, jobId: string): void {
+        this.pruneBlueprintMathSnapshotJobs();
+        const job = this.blueprintMathSnapshotJobs.get(jobId);
+        if (job === undefined) {
+            this.sendJson(res, 404, {error: "Math snapshot job not found or expired."});
+            return;
         }
+        if (job.status === "running") {
+            job.status = "cancelled";
+            job.completedAt = Date.now();
+            job.controller.abort();
+        }
+        this.sendJson(res, 200, this.describeBlueprintMathSnapshotJob(job));
     }
 
     private async handleBlueprintParImport(req: IncomingMessage, res: ServerResponse): Promise<void> {

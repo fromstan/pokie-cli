@@ -31,6 +31,21 @@ export type StudioBlueprintMathSnapshotView =
 // current draft finished successfully; it never represents a sampled Simulation and nothing was saved.
 // "unavailable" is an ordinary domain state (structurally invalid draft, stateful mechanic with no finite
 // exact space, or a space above the preview cap), not a transport failure.
+export type StudioBlueprintMathSnapshotJobView =
+    | {
+          readonly status: "running";
+          readonly jobId: string;
+          readonly progress: {readonly processed: string; readonly total: string};
+      }
+    | {
+          readonly status: "completed";
+          readonly jobId: string;
+          readonly progress: {readonly processed: string; readonly total: string};
+          readonly result: StudioBlueprintMathSnapshotView;
+      }
+    | {readonly status: "failed"; readonly jobId: string; readonly error: string}
+    | {readonly status: "cancelled"; readonly jobId: string};
+
 export type StudioBlueprintMathPreviewView =
     | {
           readonly status: "ok";
