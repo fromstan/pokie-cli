@@ -5,6 +5,10 @@ import {
     BuildOutputBuilderRegistry,
     analyzeBlueprintMath,
     DEFAULT_BLUEPRINT_MATH_OUTCOME_CAP,
+    createAuthoredPokieGame,
+    estimateExactOutcomeSpaceSize,
+    ParallelSimulationRunner,
+    releaseSimulationGame,
     BuildConflictError,
     assertPreparedOutputDestinationAvailable,
     BLUEPRINT_BUILD_CAPABILITY,
@@ -53,7 +57,7 @@ import type {StudioBuildPreviewView} from "../home/StudioBuildPreviewView.js";
 import type {StudioBuildResult} from "../home/StudioBuildResult.js";
 import {serializeGameBlueprint} from "./serializeGameBlueprint.js";
 import type {StudioBlueprintCheckView} from "./StudioBlueprintCheckView.js";
-import type {StudioBlueprintMathPreviewView} from "./StudioBlueprintMathPreviewView.js";
+import type {StudioBlueprintMathPreviewView, StudioBlueprintMathSnapshotView} from "./StudioBlueprintMathPreviewView.js";
 import type {StudioBlueprintLoadView} from "./StudioBlueprintLoadView.js";
 import type {StudioBlueprintRandomView} from "./StudioBlueprintRandomView.js";
 import type {StudioBlueprintSaveManagedView} from "./StudioBlueprintSaveManagedView.js";
@@ -1155,10 +1159,15 @@ export class StudioBlueprintService {
     // draft, never saving a project or writing an Outcome Library. Kept separate from
     // previewGameModel() (which is synchronous and structural) because exact analysis is the expensive
     // "show me the math" action and gets its own explicit request from the editor.
-    public async previewMath(blueprint: unknown, signal?: AbortSignal, onProgress?: (processedRawIndex: bigint, progressTotal: bigint) => void): Promise<StudioBlueprintMathPreviewView> {
+    public async previewMath(
+        blueprint: unknown,
+        signal?: AbortSignal,
+        onProgress?: (processedRawIndex: bigint, progressTotal: bigint) => void,
+        maxOutcomes: number = DEFAULT_BLUEPRINT_MATH_OUTCOME_CAP,
+    ): Promise<StudioBlueprintMathPreviewView> {
         const result = await analyzeBlueprintMath(blueprint, {
             pokieVersion: this.pokieVersion,
-            maxOutcomes: DEFAULT_BLUEPRINT_MATH_OUTCOME_CAP,
+            maxOutcomes,
             ...(signal === undefined ? {} : {signal}),
             ...(onProgress === undefined ? {} : {onProgress}),
         });
@@ -1178,9 +1187,84 @@ export class StudioBlueprintService {
             featureBreakdown: result.featureBreakdown,
             freeGamesRtp: result.freeGamesRtp,
             generatedAt: result.generatedAt,
-            maxOutcomes: DEFAULT_BLUEPRINT_MATH_OUTCOME_CAP,
+            maxOutcomes,
             ...(result.note === undefined ? {} : {note: result.note}),
         };
+    }
+
+    // The Overview "Math snapshot" action. Exact enumeration is still used where it is interactive;
+    // above that safe threshold the draft is sampled with the same aggregate simulation engine the
+    // project Simulation uses, so a real-strip game still produces useful current metrics instead of a
+    // dead cap error. The returned kind tells the UI exactly which promise it can make.
+    public async previewMathSnapshot(
+        blueprint: unknown,
+        requestedRounds: number,
+        signal?: AbortSignal,
+        onProgress?: (processed: bigint, total: bigint) => void,
+    ): Promise<StudioBlueprintMathSnapshotView> {
+        const exactCap = 1_000_000;
+        let game;
+        let outcomeSpaceSize: bigint;
+        try {
+            game = createAuthoredPokieGame(blueprint as GameBlueprint);
+            outcomeSpaceSize = estimateExactOutcomeSpaceSize(game).totalOutcomeSpaceSize;
+        } catch (error) {
+            await releaseSimulationGame(game).catch(() => undefined);
+            return {
+                status: "unavailable",
+                message: `This draft cannot be calculated yet: ${error instanceof Error ? error.message : String(error)}`,
+            };
+        }
+
+        if (outcomeSpaceSize <= BigInt(exactCap)) {
+            await releaseSimulationGame(game).catch(() => undefined);
+            const exact = await this.previewMath(blueprint, signal, onProgress, exactCap);
+            return exact.status === "ok"
+                ? {status: "ok", kind: "exact", outcomeSpaceSize: outcomeSpaceSize.toString(), exact}
+                : {status: "unavailable", message: exact.message, ...(exact.outcomeSpaceSize === undefined ? {} : {outcomeSpaceSize: exact.outcomeSpaceSize})};
+        }
+
+        const rounds = Math.max(10_000, Math.min(500_000, Math.floor(requestedRounds)));
+        let handedToRunner = false;
+        try {
+            const runner = new ParallelSimulationRunner("draft-math-snapshot", rounds, {
+                loadGame: async () => {
+                    handedToRunner = true;
+                    return game;
+                },
+                workers: 1,
+                chunkSize: 1_000,
+                ...(signal === undefined ? {} : {signal}),
+                ...(onProgress === undefined
+                    ? {}
+                    : {onProgress: (completed: number) => onProgress(BigInt(completed), BigInt(rounds))}),
+            });
+            const result = await runner.run();
+            const metrics = result.statistics.logicalRoundMetrics ?? result.statistics;
+            const completedRounds = metrics.rounds;
+            return {
+                status: "ok",
+                kind: "sample",
+                outcomeSpaceSize: outcomeSpaceSize.toString(),
+                requestedRounds: rounds,
+                rounds: completedRounds,
+                rtp: result.statistics.rtp,
+                hitFrequency: completedRounds > 0 ? metrics.hitCount / completedRounds : 0,
+                volatility: metrics.volatility,
+                maxWin: metrics.maxWin,
+                ...(metrics.rtpConfidenceInterval95 === undefined ? {} : {rtpConfidenceInterval95: metrics.rtpConfidenceInterval95}),
+                stopReason: result.stopReason,
+                note: `The exact reel-stop space is ${outcomeSpaceSize.toLocaleString("en-US")} combinations. These are sampled metrics from ${rounds.toLocaleString("en-US")} rounds, not an exact result.`,
+            };
+        } catch (error) {
+            return {
+                status: "unavailable",
+                message: `The sampled math check could not finish: ${error instanceof Error ? error.message : String(error)}`,
+                outcomeSpaceSize: outcomeSpaceSize.toString(),
+            };
+        } finally {
+            if (!handedToRunner) await releaseSimulationGame(game).catch(() => undefined);
+        }
     }
 
     public withRuntimePackageRoot(runtimePackageRoot: string): this {

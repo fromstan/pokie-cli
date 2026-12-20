@@ -1364,6 +1364,11 @@ export class StudioServer implements StudioServerHandling {
             return;
         }
 
+        if (method === "POST" && url.pathname === "/api/home/blueprints/math-snapshot") {
+            await this.handleBlueprintMathSnapshot(req, res);
+            return;
+        }
+
         if (method === "POST" && url.pathname === "/api/home/blueprints/par-import") {
             await this.handleBlueprintParImport(req, res);
             return;
@@ -2822,6 +2827,54 @@ export class StudioServer implements StudioServerHandling {
         try {
             const view = await this.blueprintService.previewMath(
                 validated.blueprint,
+                controller.signal,
+                requestId === undefined
+                    ? undefined
+                    : (processed, total) => {
+                        if (progressActive) {
+                            this.blueprintMathPreviewProgress.set(requestId, {processed: processed.toString(), total: total.toString()});
+                        }
+                    },
+            );
+            if (!controller.signal.aborted) this.sendJson(res, 200, view);
+        } finally {
+            progressActive = false;
+            if (requestId !== undefined) this.blueprintMathPreviewProgress.delete(requestId);
+            req.off("aborted", abort);
+            res.off("close", abortOnResponseClose);
+        }
+    }
+
+    private async handleBlueprintMathSnapshot(req: IncomingMessage, res: ServerResponse): Promise<void> {
+        const body = await this.readJsonBody(req);
+        let validated;
+        try {
+            validated = validateBlueprintValidationRequest((body ?? {}) as BlueprintValidationRequestInput);
+        } catch (error) {
+            this.sendJson(res, 400, {error: error instanceof Error ? error.message : String(error)});
+            return;
+        }
+        const rawSampleRounds = (body as {sampleRounds?: unknown} | null)?.sampleRounds;
+        const sampleRounds = typeof rawSampleRounds === "number" && Number.isFinite(rawSampleRounds)
+            ? Math.floor(rawSampleRounds)
+            : 200_000;
+
+        const controller = new AbortController();
+        const abort = (): void => controller.abort();
+        const abortOnResponseClose = (): void => {
+            if (!res.writableEnded) controller.abort();
+        };
+        req.once("aborted", abort);
+        res.once("close", abortOnResponseClose);
+        const requestId = validated.requestId;
+        let progressActive = requestId !== undefined;
+        if (requestId !== undefined) {
+            this.blueprintMathPreviewProgress.set(requestId, {processed: "0", total: "0"});
+        }
+        try {
+            const view = await this.blueprintService.previewMathSnapshot(
+                validated.blueprint,
+                sampleRounds,
                 controller.signal,
                 requestId === undefined
                     ? undefined
