@@ -1233,7 +1233,9 @@ export class StudioBlueprintService {
                     return game;
                 },
                 workers: 1,
-                chunkSize: 1_000,
+                // Keep the single in-process simulation cooperative. Even a 100-round chunk can
+                // starve Home's registry/filesystem work for seconds, so yield much more often.
+                chunkSize: 20,
                 ...(signal === undefined ? {} : {signal}),
                 ...(onProgress === undefined
                     ? {}
