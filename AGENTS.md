@@ -21,14 +21,15 @@ never force-push, and keep tags/releases explicit.
 
 Releases happen only on an explicit request, never on every push.
 
-1. Wait until the matching `@fromstan/pokie-core` version is published.
-2. On `develop`, bump the CLI version with `npm version <patch|minor|major> --no-git-tag-version` and bump
-   the exact core dependency to match.
-3. Commit the bump.
-4. Merge `develop` into `master` and run the full checks there.
-5. Create the annotated `vX.Y.Z` tag on the `master` merge commit, not on `develop`.
-6. Publish after core and before Studio, then verify the registry.
-7. Never commit npm tokens; check `npm whoami` before publishing.
+1. On `develop`, bump the CLI version with `npm version <patch|minor|major> --no-git-tag-version`.
+2. Commit the bump.
+3. Merge `develop` into `master` and run the full checks there.
+4. Create the annotated `vX.Y.Z` tag on the `master` merge commit, not on `develop`.
+5. Publish, then verify the registry.
+6. Never commit npm tokens; check `npm whoami` before publishing.
+
+Versions are independent per package, and `@fromstan/*` dependencies use caret ranges. Do not bump
+the core dependency just because the CLI version changed.
 
 The detailed release order and smoke test live in
 [`fromstan/pokie/RELEASING.md`](https://github.com/fromstan/pokie/blob/develop/RELEASING.md).
