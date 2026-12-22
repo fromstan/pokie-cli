@@ -12,6 +12,11 @@ Tests and builds use the published `@fromstan/pokie-core` package from `node_mod
 application/server layer lives in this package and is covered by `tests/server`. Do not reintroduce
 sibling `../pokie-*` paths.
 
+## Git
+
+Push every commit to `origin/develop` without waiting to be asked. Run the relevant checks first,
+never force-push, and keep tags/releases explicit.
+
 ## Releases
 
 Releases happen only on an explicit request, never on every push.

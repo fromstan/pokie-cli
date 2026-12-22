@@ -1,4 +1,5 @@
 import {Command} from "commander";
+import path from "path";
 import {
     PokieGamePackageValidator,
     STUDIO_OPERATION,
@@ -138,6 +139,7 @@ export class StudioCommand implements CliCommandHandling {
             pokieVersion: this.pokieVersion,
             pokiePackageRoot: this.pokiePackageRoot,
             studioRoot: this.studioRoot,
+            symbolPackRoot: path.join(this.pokiePackageRoot, "assets", "symbol-packs"),
             initialContext: context,
             homeService: this.homeService,
             blueprintService: this.blueprintService,
@@ -153,11 +155,13 @@ export class StudioCommand implements CliCommandHandling {
         });
 
         const studioUrl = formatHttpUrl(address.host, address.port);
+        // "/" is the Studio home, so a project-mode launch opens its project route explicitly.
+        const launchUrl = context.mode === "project" ? `${studioUrl}#/project/overview` : studioUrl;
         console.log(`POKIE Studio listening on ${studioUrl}`);
         console.log("Keep this terminal window open while you use Studio. Closing it stops the local server.");
 
         if (!options.noOpen) {
-            this.openBrowserImpl(studioUrl);
+            this.openBrowserImpl(launchUrl);
         }
 
         this.registerShutdown(server);

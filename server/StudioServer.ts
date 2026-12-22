@@ -1,4 +1,5 @@
 import {StudioOptimizationService} from "./optimization/StudioOptimizationService.js";
+import {listSymbolPacks, resolveSymbolPackAsset} from "./symbolPacks/symbolPacks.js";
 import {StudioWasmBrowserService} from "./wasm/StudioWasmBrowserService.js";
 import {
     describeValidationSourceChanges,
@@ -68,6 +69,7 @@ import {projectRevision} from "@fromstan/pokie-core";
 import crypto from "crypto";
 import fs from "fs";
 import http, {IncomingMessage, ServerResponse} from "http";
+import os from "os";
 import path from "path";
 import {StudioBuildCheckWorker} from "./build/StudioBuildCheckWorker.js";
 import {StudioBuildCheckCleanupError} from "./build/StudioBuildChecking.js";
@@ -78,6 +80,8 @@ import {validateBuildRequest, BuildRequestInput} from "./build/validateBuildRequ
 import {buildProjectGameModel} from "./blueprint/buildProjectGameModel.js";
 import {duplicateProjectName} from "./blueprint/duplicateProjectName.js";
 import {StudioBlueprintService} from "./blueprint/StudioBlueprintService.js";
+import type {StudioBlueprintMathSnapshotJobView, StudioBlueprintMathSnapshotView} from "./blueprint/StudioBlueprintMathPreviewView.js";
+import {serializeGameBlueprint} from "./blueprint/serializeGameBlueprint.js";
 import {validateBlueprintBuildRequest, BlueprintBuildRequestInput} from "./blueprint/validateBlueprintBuildRequest.js";
 import {validateBlueprintValidationRequest, BlueprintValidationRequestInput} from "./blueprint/validateBlueprintValidationRequest.js";
 import {validateLoadBlueprintRequest, LoadBlueprintRequestInput} from "./blueprint/validateLoadBlueprintRequest.js";
@@ -283,6 +287,7 @@ export class StudioServer implements StudioServerHandling {
     private readonly configuredTrustedOrigins: ReadonlySet<string>;
     private readonly pokieVersion: string;
     private readonly studioRoot: string;
+    private readonly symbolPackRoot: string;
     private readonly homeService: StudioHomeService;
     private readonly fsBrowseService: StudioFsBrowseService;
     private readonly nativePickerService: StudioNativePickerService;
@@ -310,6 +315,18 @@ export class StudioServer implements StudioServerHandling {
     // returns the complete result; this side channel lets the browser show real raw-combination
     // progress while that request is running.
     private readonly blueprintMathPreviewProgress = new Map<string, {processed: string; total: string}>();
+    // Background Math snapshot jobs survive browser tab switches, phone lock and request disconnects.
+    // Jobs live in memory for a bounded retention window; the client polls only for status/results.
+    private readonly blueprintMathSnapshotJobs = new Map<string, {
+        readonly id: string;
+        readonly controller: AbortController;
+        status: "running" | "completed" | "failed" | "cancelled";
+        progress: {processed: string; total: string};
+        result?: StudioBlueprintMathSnapshotView;
+        error?: string;
+        readonly createdAt: number;
+        completedAt?: number;
+    }>();
     private readonly loadGame: typeof loadPokieGame;
     private readonly disposeRuntime: (() => Promise<void>) | undefined;
     // Crosses from "the projectRoot a direct `pokie <path>`/`pokie studio <path>` launch was given" to
@@ -340,6 +357,9 @@ export class StudioServer implements StudioServerHandling {
     // outcome-source sample route and handleListRecentSpins().
     private readonly roundRecorder: StudioRoundRecorder;
     private readonly playService: StudioPlayService;
+    // A separate Play service for Design Game's Preview step. Draft previews materialize a temporary
+    // Blueprint document without touching the saved project or sharing the project Play session.
+    private readonly previewPlayService: StudioPlayService;
     private readonly deploymentService: StudioDeploymentService;
     private readonly outcomeLibraryGenerateService: StudioOutcomeLibraryGenerateService;
     private readonly outcomeLibraryGenerateJobService: StudioOutcomeLibraryGenerateJobService;
@@ -398,6 +418,7 @@ export class StudioServer implements StudioServerHandling {
         this.configuredTrustedOrigins = new Set((options.trustedOrigins ?? []).map((origin) => this.normalizeTrustedOrigin(origin)));
         this.pokieVersion = options.pokieVersion;
         this.studioRoot = path.resolve(options.studioRoot);
+        this.symbolPackRoot = path.resolve(options.symbolPackRoot ?? path.join(process.cwd(), "assets", "symbol-packs"));
         this.homeService = options.homeService;
         // Relative paths typed into a Studio path field are resolved by the action the field belongs
         // to (Build/Export, Save, ...) against process.cwd(). The browser's own resolved-path hint must
@@ -470,6 +491,9 @@ export class StudioServer implements StudioServerHandling {
         this.playService =
             options.playService ??
             new StudioPlayService(this.loadGame, this.resolveRuntimePackageRoot, this.pokieVersion, undefined, undefined, undefined, this.roundRecorder);
+        this.previewPlayService =
+            options.previewPlayService ??
+            new StudioPlayService(this.loadGame, this.resolveRuntimePackageRoot, this.pokieVersion);
         this.outcomeLibraryGenerateService = options.outcomeLibraryGenerateService ?? new StudioOutcomeLibraryGenerateService(this.pokieVersion, loadCurrentProjectGame);
         this.outcomeLibraryGenerateJobService = new StudioOutcomeLibraryGenerateJobService(this.outcomeLibraryGenerateService);
         this.outcomeLibraryGenerateJobService.attachJobService(this.jobService);
@@ -642,6 +666,7 @@ export class StudioServer implements StudioServerHandling {
         // Never holds an OS port (see StudioPlayService's own doc comment), but still discards whatever
         // session was active.
         await this.playService.reset();
+        await this.previewPlayService.reset();
         // A host-owned cached package snapshot is safe to remove only after every session/executor
         // above has drained. Cleanup failure must not hide an otherwise graceful shutdown marker.
         await this.disposeRuntime?.().catch(() => undefined);
@@ -1312,6 +1337,28 @@ export class StudioServer implements StudioServerHandling {
             return;
         }
 
+        if (method === "POST" && url.pathname === "/api/home/blueprints/symbol-artwork/from-pack") {
+            await this.handleSymbolPackArtworkImport(req, res);
+            return;
+        }
+
+        if (method === "GET" && url.pathname === "/api/home/symbol-packs") {
+            this.sendJson(res, 200, {packs: listSymbolPacks(this.symbolPackRoot)});
+            return;
+        }
+
+        const symbolPackAsset = (/^\/api\/symbol-packs\/([^/]+)\/([^/]+)$/).exec(url.pathname);
+        if (method === "GET" && symbolPackAsset !== null) {
+            const asset = resolveSymbolPackAsset(this.symbolPackRoot, decodeURIComponent(symbolPackAsset[1]!), decodeURIComponent(symbolPackAsset[2]!));
+            if (asset === undefined) {
+                this.sendJson(res, 404, {error: "Symbol pack artwork is missing."});
+                return;
+            }
+            res.writeHead(200, {"Content-Type": "image/png", "Cache-Control": "public, max-age=3600"});
+            res.end(fs.readFileSync(asset.path));
+            return;
+        }
+
         if (method === "GET" && url.pathname === "/api/project/symbol-artwork") {
             this.handleSymbolArtwork(res, url);
             return;
@@ -1355,6 +1402,22 @@ export class StudioServer implements StudioServerHandling {
             return;
         }
 
+        if (method === "POST" && url.pathname === "/api/home/blueprints/math-snapshot") {
+            await this.handleBlueprintMathSnapshot(req, res);
+            return;
+        }
+
+        const mathSnapshotJobMatch = (/^\/api\/home\/blueprints\/math-snapshot\/([^/]+)$/).exec(url.pathname);
+        if (mathSnapshotJobMatch !== null && (method === "GET" || method === "DELETE")) {
+            const jobId = decodeURIComponent(mathSnapshotJobMatch[1]!);
+            if (method === "GET") {
+                this.handleBlueprintMathSnapshotJobStatus(res, jobId);
+            } else {
+                this.handleBlueprintMathSnapshotJobCancel(res, jobId);
+            }
+            return;
+        }
+
         if (method === "POST" && url.pathname === "/api/home/blueprints/par-import") {
             await this.handleBlueprintParImport(req, res);
             return;
@@ -1367,6 +1430,23 @@ export class StudioServer implements StudioServerHandling {
 
         if (method === "POST" && url.pathname === "/api/home/blueprints/build") {
             await this.handleBlueprintBuild(req, res);
+            return;
+        }
+
+        if (method === "POST" && url.pathname === "/api/home/blueprints/preview-play/session") {
+            await this.handlePreviewPlayNewSession(req, res);
+            return;
+        }
+
+        const previewPlaySpinSessionId = this.matchPreviewPlaySpinRoute(url.pathname);
+        if (previewPlaySpinSessionId !== undefined && method === "POST") {
+            await this.handlePreviewPlaySpin(req, res, previewPlaySpinSessionId);
+            return;
+        }
+
+        const previewPlayScenario = this.matchPreviewPlayScenarioRoute(url.pathname);
+        if (previewPlayScenario !== undefined && method === "POST") {
+            await this.handlePreviewPlayScenario(req, res, previewPlayScenario.sessionId, previewPlayScenario.action);
             return;
         }
 
@@ -1385,6 +1465,7 @@ export class StudioServer implements StudioServerHandling {
                 // Invalidate admitted mutations before awaiting runtime teardown.
                 await this.cancelActiveJobsForOldProject();
                 await this.playService.reset();
+                await this.previewPlayService.reset();
                 await Promise.all([...this.playPreparations]);
                 // Retained immutable results remain inspectable after leaving the active project.
                 this.currentContext = {mode: "home"};
@@ -1916,6 +1997,40 @@ export class StudioServer implements StudioServerHandling {
             segments[5] === "find-free-games-win"
         ) {
             return this.decodeRouteId(segments[4]);
+        }
+        return undefined;
+    }
+
+    private matchPreviewPlaySpinRoute(pathname: string): string | undefined {
+        const segments = pathname.split("/").filter((segment) => segment.length > 0);
+        if (
+            segments.length === 7 &&
+            segments[0] === "api" &&
+            segments[1] === "home" &&
+            segments[2] === "blueprints" &&
+            segments[3] === "preview-play" &&
+            segments[4] === "sessions" &&
+            segments[6] === "spin"
+        ) {
+            return this.decodeRouteId(segments[5]);
+        }
+        return undefined;
+    }
+
+    private matchPreviewPlayScenarioRoute(pathname: string): {sessionId: string; action: "find-any-win" | "find-symbol-win" | "find-free-games" | "find-free-games-win"} | undefined {
+        const segments = pathname.split("/").filter((segment) => segment.length > 0);
+        if (
+            segments.length === 7 &&
+            segments[0] === "api" &&
+            segments[1] === "home" &&
+            segments[2] === "blueprints" &&
+            segments[3] === "preview-play" &&
+            segments[4] === "sessions" &&
+            segments[6] !== "spin" &&
+            (segments[6] === "find-any-win" || segments[6] === "find-symbol-win" || segments[6] === "find-free-games" || segments[6] === "find-free-games-win")
+        ) {
+            const sessionId = this.decodeRouteId(segments[5]);
+            if (sessionId !== undefined) return {sessionId, action: segments[6]};
         }
         return undefined;
     }
@@ -2623,26 +2738,57 @@ export class StudioServer implements StudioServerHandling {
         this.sendJson(res, result.status === "ok" ? 201 : 200, result);
     }
 
+    private async handleSymbolPackArtworkImport(req: IncomingMessage, res: ServerResponse): Promise<void> {
+        const body = await this.readJsonBody(req);
+        const packId = (body as {packId?: unknown} | null)?.packId;
+        const symbolId = (body as {symbolId?: unknown} | null)?.symbolId;
+        if (typeof packId !== "string" || packId.trim().length === 0 || typeof symbolId !== "string" || symbolId.trim().length === 0) {
+            this.sendJson(res, 400, {error: '"packId" and "symbolId" must be non-empty strings.'});
+            return;
+        }
+        const asset = resolveSymbolPackAsset(this.symbolPackRoot, packId.trim(), symbolId.trim());
+        if (asset === undefined) {
+            this.sendJson(res, 404, {error: "That built-in symbol artwork does not exist."});
+            return;
+        }
+        const result = this.blueprintService.importSymbolArtwork(asset.path);
+        this.sendJson(res, result.status === "ok" ? 201 : 200, result);
+    }
+
     private handleSymbolArtwork(res: ServerResponse, url: URL): void {
         const blueprintPath = this.activeBlueprintDocumentPath();
+        const requestedReference = url.searchParams.get("path");
         if (blueprintPath === undefined) {
             // Artwork is optional presentation metadata. A package project (or any project without
             // an active Blueprint) has no artwork map, so the map request is an ordinary empty
-            // answer. Reserve 404 for an actual image reference that cannot be served.
-            if (url.searchParams.get("path") === null) {
+            // answer. Reserve 404 for an actual image reference that cannot be served, except for a
+            // staged browser upload belonging to the current unsaved Design draft.
+            if (requestedReference === null) {
                 this.sendJson(res, 200, {artwork: {}});
                 return;
             }
-            this.sendJson(res, 404, {error: "No active project artwork."});
+            const staged = this.blueprintService.resolveStagedSymbolArtwork(requestedReference);
+            if (staged === undefined) {
+                this.sendJson(res, 404, {error: "No active project artwork."});
+                return;
+            }
+            res.writeHead(200, {"Content-Type": "image/png", "Cache-Control": "no-store"});
+            res.end(fs.readFileSync(staged));
             return;
         }
         const artwork = this.blueprintService.getSymbolArtwork(blueprintPath);
-        const reference = url.searchParams.get("path");
+        const reference = requestedReference;
         if (reference === null) {
             this.sendJson(res, 200, {artwork});
             return;
         }
         if (!Object.values(artwork).includes(reference)) {
+            const staged = this.blueprintService.resolveStagedSymbolArtwork(reference);
+            if (staged !== undefined) {
+                res.writeHead(200, {"Content-Type": "image/png", "Cache-Control": "no-store"});
+                res.end(fs.readFileSync(staged));
+                return;
+            }
             this.sendJson(res, 404, {error: "Symbol artwork is missing or invalid."});
             return;
         }
@@ -2763,6 +2909,123 @@ export class StudioServer implements StudioServerHandling {
             req.off("aborted", abort);
             res.off("close", abortOnResponseClose);
         }
+    }
+
+    private pruneBlueprintMathSnapshotJobs(): void {
+        const now = Date.now();
+        for (const [id, job] of this.blueprintMathSnapshotJobs) {
+            if (job.status !== "running" && now - (job.completedAt ?? job.createdAt) > 30 * 60 * 1000) {
+                this.blueprintMathSnapshotJobs.delete(id);
+            }
+        }
+        while (this.blueprintMathSnapshotJobs.size >= 32) {
+            const oldest = [...this.blueprintMathSnapshotJobs.values()]
+                .filter((job) => job.status !== "running")
+                .sort((left, right) => left.createdAt - right.createdAt)[0];
+            if (oldest === undefined) break;
+            this.blueprintMathSnapshotJobs.delete(oldest.id);
+        }
+    }
+
+    private describeBlueprintMathSnapshotJob(job: {
+        readonly id: string;
+        status: "running" | "completed" | "failed" | "cancelled";
+        progress: {processed: string; total: string};
+        result?: StudioBlueprintMathSnapshotView;
+        error?: string;
+    }): StudioBlueprintMathSnapshotJobView {
+        if (job.status === "running") {
+            return {status: "running", jobId: job.id, progress: {...job.progress}};
+        }
+        if (job.status === "completed" && job.result !== undefined) {
+            return {status: "completed", jobId: job.id, progress: {...job.progress}, result: job.result};
+        }
+        if (job.status === "cancelled") {
+            return {status: "cancelled", jobId: job.id};
+        }
+        return {status: "failed", jobId: job.id, error: job.error ?? "The math snapshot calculation failed."};
+    }
+
+    private async handleBlueprintMathSnapshot(req: IncomingMessage, res: ServerResponse): Promise<void> {
+        const body = await this.readJsonBody(req);
+        let validated;
+        try {
+            validated = validateBlueprintValidationRequest((body ?? {}) as BlueprintValidationRequestInput);
+        } catch (error) {
+            this.sendJson(res, 400, {error: error instanceof Error ? error.message : String(error)});
+            return;
+        }
+        const rawSampleRounds = (body as {sampleRounds?: unknown} | null)?.sampleRounds;
+        const sampleRounds = typeof rawSampleRounds === "number" && Number.isFinite(rawSampleRounds)
+            ? Math.floor(rawSampleRounds)
+            : 200_000;
+        this.pruneBlueprintMathSnapshotJobs();
+        const jobId = crypto.randomUUID();
+        const job: {
+            readonly id: string;
+            readonly controller: AbortController;
+            status: "running" | "completed" | "failed" | "cancelled";
+            progress: {processed: string; total: string};
+            result?: StudioBlueprintMathSnapshotView;
+            error?: string;
+            readonly createdAt: number;
+            completedAt?: number;
+        } = {
+            id: jobId,
+            controller: new AbortController(),
+            status: "running",
+            progress: {processed: "0", total: "0"},
+            createdAt: Date.now(),
+        };
+        this.blueprintMathSnapshotJobs.set(jobId, job);
+        // Detached from this HTTP response on purpose: closing, hiding or reloading the browser tab must
+        // not cancel a long calculation. The client polls job status and can still cancel explicitly.
+        void this.blueprintService.previewMathSnapshot(
+            validated.blueprint,
+            sampleRounds,
+            job.controller.signal,
+            (processed, total) => {
+                if (job.status === "running") {
+                    job.progress = {processed: processed.toString(), total: total.toString()};
+                }
+            },
+        ).then((result) => {
+            if (job.status !== "running") return;
+            job.result = result;
+            job.status = "completed";
+            job.completedAt = Date.now();
+        }).catch((error: unknown) => {
+            if (job.status !== "running") return;
+            job.status = "failed";
+            job.error = error instanceof Error ? error.message : String(error);
+            job.completedAt = Date.now();
+        });
+        this.sendJson(res, 200, this.describeBlueprintMathSnapshotJob(job));
+    }
+
+    private handleBlueprintMathSnapshotJobStatus(res: ServerResponse, jobId: string): void {
+        this.pruneBlueprintMathSnapshotJobs();
+        const job = this.blueprintMathSnapshotJobs.get(jobId);
+        if (job === undefined) {
+            this.sendJson(res, 404, {error: "Math snapshot job not found or expired. Start a new calculation."});
+            return;
+        }
+        this.sendJson(res, 200, this.describeBlueprintMathSnapshotJob(job));
+    }
+
+    private handleBlueprintMathSnapshotJobCancel(res: ServerResponse, jobId: string): void {
+        this.pruneBlueprintMathSnapshotJobs();
+        const job = this.blueprintMathSnapshotJobs.get(jobId);
+        if (job === undefined) {
+            this.sendJson(res, 404, {error: "Math snapshot job not found or expired."});
+            return;
+        }
+        if (job.status === "running") {
+            job.status = "cancelled";
+            job.completedAt = Date.now();
+            job.controller.abort();
+        }
+        this.sendJson(res, 200, this.describeBlueprintMathSnapshotJob(job));
     }
 
     private async handleBlueprintParImport(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -4736,6 +4999,141 @@ export class StudioServer implements StudioServerHandling {
         if (!this.stopping && !this.authoredRuntimeRefresh && this.validationTransitions === 0) return false;
         this.sendJson(res, 409, {error: "Project runtime is changing. Create a new Play session after it finishes."});
         return true;
+    }
+
+    // Design Game's Preview step: play the in-memory draft without saving it. The draft is written to
+    // a private temp Blueprint document only for the materialize-and-load boundary, then removed;
+    // the loaded session stays in previewPlayService and never touches the saved project or the
+    // project Play session's recorded history.
+    private async handlePreviewPlayNewSession(req: IncomingMessage, res: ServerResponse): Promise<void> {
+        if (this.rejectPlayDuringTransition(res)) return;
+        const body = await this.readJsonBody(req);
+        let blueprintRequest;
+        let playRequest;
+        try {
+            blueprintRequest = validateBlueprintValidationRequest((body ?? {}) as BlueprintValidationRequestInput);
+            playRequest = validatePlaySessionRequest((body ?? {}) as PlaySessionRequestInput);
+        } catch (error) {
+            this.sendJson(res, 400, {error: error instanceof Error ? error.message : String(error)});
+            return;
+        }
+        const validation = this.blueprintService.validate(blueprintRequest.blueprint);
+        if (validation.status !== "ok") {
+            const message = validation.status === "invalid" ? validation.errors[0]?.message : undefined;
+            this.sendJson(res, 200, {status: "failed", error: message ?? "Fix the design before previewing it."});
+            return;
+        }
+        let temporaryDirectory: string | undefined;
+        const controller = new AbortController();
+        const abort = (): void => controller.abort();
+        req.once("aborted", abort);
+        res.once("close", abort);
+        try {
+            temporaryDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "pokie-studio-preview-"));
+            const temporaryBlueprint = path.join(temporaryDirectory, "draft.blueprint.json");
+            fs.writeFileSync(temporaryBlueprint, serializeGameBlueprint(blueprintRequest.blueprint), {encoding: "utf8", flag: "wx"});
+            const preparation = this.previewPlayService.newSession(temporaryBlueprint, playRequest.seed, playRequest.modeName, {
+                signal: controller.signal,
+                ...(playRequest.startingCredits === undefined ? {} : {startingCredits: playRequest.startingCredits}),
+            });
+            this.playPreparations.add(preparation);
+            let result;
+            try {
+                result = await preparation;
+            } finally {
+                this.playPreparations.delete(preparation);
+            }
+            if (result.status === "ok") {
+                this.sendJson(res, 201, {status: "ok", session: result.session});
+                return;
+            }
+            this.sendJson(res, 200, {status: "failed", error: result.error});
+        } catch (error) {
+            this.sendJson(res, 200, {status: "failed", error: error instanceof Error ? error.message : String(error)});
+        } finally {
+            req.off("aborted", abort);
+            res.off("close", abort);
+            if (temporaryDirectory !== undefined) {
+                fs.rmSync(temporaryDirectory, {recursive: true, force: true});
+            }
+        }
+    }
+
+    private async handlePreviewPlaySpin(req: IncomingMessage, res: ServerResponse, sessionId: string): Promise<void> {
+        if (this.rejectPlayDuringTransition(res)) return;
+        let validated;
+        try {
+            const body = await this.readJsonBody(req);
+            validated = validatePlaySpinRequest((body ?? {}) as PlaySpinRequestInput);
+        } catch (error) {
+            this.sendJson(res, 400, {code: "invalid-command", error: error instanceof Error ? error.message : String(error)});
+            return;
+        }
+        const disconnect = new AbortController();
+        const abortDelivery = (): void => disconnect.abort();
+        req.once("aborted", abortDelivery);
+        res.once("close", abortDelivery);
+        let result: StudioPlaySpinResult;
+        try {
+            result = await this.previewPlayService.spin(sessionId, "spin", validated.bet, validated.mode, validated, disconnect.signal);
+        } finally {
+            req.off("aborted", abortDelivery);
+            res.off("close", abortDelivery);
+        }
+        if (result.status === "ok") {
+            this.sendJson(res, 200, {status: "ok", session: result.session});
+            return;
+        }
+        this.sendPlayErrorResult(res, sessionId, result);
+    }
+
+    private async handlePreviewPlayScenario(
+        req: IncomingMessage,
+        res: ServerResponse,
+        sessionId: string,
+        action: "find-any-win" | "find-symbol-win" | "find-free-games" | "find-free-games-win",
+    ): Promise<void> {
+        if (this.rejectPlayDuringTransition(res)) return;
+        const body = await this.readJsonBody(req);
+        const disconnect = new AbortController();
+        const abortDelivery = (): void => disconnect.abort();
+        req.once("aborted", abortDelivery);
+        res.once("close", abortDelivery);
+        let result: StudioPlaySpinResult;
+        try {
+            if (action === "find-symbol-win") {
+                const validated = validatePlayFindSymbolWinRequest((body ?? {}) as PlayFindSymbolWinRequestInput);
+                const rawMatchCount = (body as {matchCount?: unknown} | null)?.matchCount;
+                const matchCount = typeof rawMatchCount === "number" && Number.isInteger(rawMatchCount) && rawMatchCount > 0
+                    ? rawMatchCount
+                    : undefined;
+                result = await this.previewPlayService.findSymbolWin(sessionId, validated.symbolId, {
+                    ...(validated.bet === undefined ? {} : {bet: validated.bet}),
+                    ...(validated.mode === undefined ? {} : {mode: validated.mode}),
+                    ...(matchCount === undefined ? {} : {matchCount}),
+                    signal: disconnect.signal,
+                });
+            } else {
+                const validated = validatePlayScenarioRequest((body ?? {}) as PlayScenarioRequestInput);
+                const options = {...validated, signal: disconnect.signal};
+                result = action === "find-free-games"
+                    ? await this.previewPlayService.findFreeGames(sessionId, options)
+                    : action === "find-free-games-win"
+                        ? await this.previewPlayService.findFreeGamesWin(sessionId, options)
+                        : await this.previewPlayService.findAnyWin(sessionId, options);
+            }
+        } catch (error) {
+            this.sendJson(res, 400, {code: "invalid-command", error: error instanceof Error ? error.message : String(error)});
+            return;
+        } finally {
+            req.off("aborted", abortDelivery);
+            res.off("close", abortDelivery);
+        }
+        if (result.status === "ok") {
+            this.sendJson(res, 200, {status: "ok", session: result.session, ...(result.scenario === undefined ? {} : {scenario: result.scenario})});
+            return;
+        }
+        this.sendPlayErrorResult(res, sessionId, result);
     }
 
     private async handlePlayNewSession(req: IncomingMessage, res: ServerResponse): Promise<void> {
