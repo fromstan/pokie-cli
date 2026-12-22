@@ -1,4 +1,5 @@
 import {StudioOptimizationService} from "./optimization/StudioOptimizationService.js";
+import {listSymbolPacks, resolveSymbolPackAsset} from "./symbolPacks/symbolPacks.js";
 import {StudioWasmBrowserService} from "./wasm/StudioWasmBrowserService.js";
 import {
     describeValidationSourceChanges,
@@ -1331,6 +1332,28 @@ export class StudioServer implements StudioServerHandling {
 
         if (method === "POST" && url.pathname === "/api/home/blueprints/symbol-artwork/import") {
             await this.handleSymbolArtworkImport(req, res);
+            return;
+        }
+
+        if (method === "POST" && url.pathname === "/api/home/blueprints/symbol-artwork/from-pack") {
+            await this.handleSymbolPackArtworkImport(req, res);
+            return;
+        }
+
+        if (method === "GET" && url.pathname === "/api/home/symbol-packs") {
+            this.sendJson(res, 200, {packs: listSymbolPacks()});
+            return;
+        }
+
+        const symbolPackAsset = (/^\/api\/symbol-packs\/([^/]+)\/([^/]+)$/).exec(url.pathname);
+        if (method === "GET" && symbolPackAsset !== null) {
+            const asset = resolveSymbolPackAsset(decodeURIComponent(symbolPackAsset[1]!), decodeURIComponent(symbolPackAsset[2]!));
+            if (asset === undefined) {
+                this.sendJson(res, 404, {error: "Symbol pack artwork is missing."});
+                return;
+            }
+            res.writeHead(200, {"Content-Type": "image/png", "Cache-Control": "public, max-age=3600"});
+            res.end(fs.readFileSync(asset.path));
             return;
         }
 
@@ -2710,6 +2733,23 @@ export class StudioServer implements StudioServerHandling {
             return;
         }
         const result = this.blueprintService.importSymbolArtwork(sourcePath);
+        this.sendJson(res, result.status === "ok" ? 201 : 200, result);
+    }
+
+    private async handleSymbolPackArtworkImport(req: IncomingMessage, res: ServerResponse): Promise<void> {
+        const body = await this.readJsonBody(req);
+        const packId = (body as {packId?: unknown} | null)?.packId;
+        const symbolId = (body as {symbolId?: unknown} | null)?.symbolId;
+        if (typeof packId !== "string" || packId.trim().length === 0 || typeof symbolId !== "string" || symbolId.trim().length === 0) {
+            this.sendJson(res, 400, {error: '"packId" and "symbolId" must be non-empty strings.'});
+            return;
+        }
+        const asset = resolveSymbolPackAsset(packId.trim(), symbolId.trim());
+        if (asset === undefined) {
+            this.sendJson(res, 404, {error: "That built-in symbol artwork does not exist."});
+            return;
+        }
+        const result = this.blueprintService.importSymbolArtwork(asset.path);
         this.sendJson(res, result.status === "ok" ? 201 : 200, result);
     }
 
