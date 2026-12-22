@@ -51,6 +51,8 @@ export type StudioServerOptions = {
     // "../server/build/buildCheckWorkerEntry.js" relative to studioRoot, so the worker stays inside
     // this Studio package rather than the separate core installation.
     buildCheckWorkerEntry?: string;
+    /** Built-in Studio symbol artwork packs shipped under this CLI package's assets directory. */
+    symbolPackRoot?: string;
     initialContext?: StudioContext;
     /** Server-owned durable lifecycle store; tests may inject an isolated store. */
     jobService?: StudioJobService;

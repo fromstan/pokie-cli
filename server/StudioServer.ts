@@ -287,6 +287,7 @@ export class StudioServer implements StudioServerHandling {
     private readonly configuredTrustedOrigins: ReadonlySet<string>;
     private readonly pokieVersion: string;
     private readonly studioRoot: string;
+    private readonly symbolPackRoot: string;
     private readonly homeService: StudioHomeService;
     private readonly fsBrowseService: StudioFsBrowseService;
     private readonly nativePickerService: StudioNativePickerService;
@@ -417,6 +418,7 @@ export class StudioServer implements StudioServerHandling {
         this.configuredTrustedOrigins = new Set((options.trustedOrigins ?? []).map((origin) => this.normalizeTrustedOrigin(origin)));
         this.pokieVersion = options.pokieVersion;
         this.studioRoot = path.resolve(options.studioRoot);
+        this.symbolPackRoot = path.resolve(options.symbolPackRoot ?? path.join(process.cwd(), "assets", "symbol-packs"));
         this.homeService = options.homeService;
         // Relative paths typed into a Studio path field are resolved by the action the field belongs
         // to (Build/Export, Save, ...) against process.cwd(). The browser's own resolved-path hint must
@@ -1341,13 +1343,13 @@ export class StudioServer implements StudioServerHandling {
         }
 
         if (method === "GET" && url.pathname === "/api/home/symbol-packs") {
-            this.sendJson(res, 200, {packs: listSymbolPacks()});
+            this.sendJson(res, 200, {packs: listSymbolPacks(this.symbolPackRoot)});
             return;
         }
 
         const symbolPackAsset = (/^\/api\/symbol-packs\/([^/]+)\/([^/]+)$/).exec(url.pathname);
         if (method === "GET" && symbolPackAsset !== null) {
-            const asset = resolveSymbolPackAsset(decodeURIComponent(symbolPackAsset[1]!), decodeURIComponent(symbolPackAsset[2]!));
+            const asset = resolveSymbolPackAsset(this.symbolPackRoot, decodeURIComponent(symbolPackAsset[1]!), decodeURIComponent(symbolPackAsset[2]!));
             if (asset === undefined) {
                 this.sendJson(res, 404, {error: "Symbol pack artwork is missing."});
                 return;
@@ -2744,7 +2746,7 @@ export class StudioServer implements StudioServerHandling {
             this.sendJson(res, 400, {error: '"packId" and "symbolId" must be non-empty strings.'});
             return;
         }
-        const asset = resolveSymbolPackAsset(packId.trim(), symbolId.trim());
+        const asset = resolveSymbolPackAsset(this.symbolPackRoot, packId.trim(), symbolId.trim());
         if (asset === undefined) {
             this.sendJson(res, 404, {error: "That built-in symbol artwork does not exist."});
             return;

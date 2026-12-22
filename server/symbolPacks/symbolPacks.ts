@@ -1,6 +1,5 @@
 import fs from "fs";
 import path from "path";
-import {fileURLToPath} from "url";
 
 export type StudioSymbolPackSymbol = {
     symbolId: string;
@@ -26,22 +25,12 @@ type SymbolPackManifest = {
 
 const PACK_ID = /^[a-z0-9][a-z0-9-]*$/;
 const SYMBOL_ID = /^[A-Za-z0-9_-]+$/;
-function packageRoot(): string {
-    let directory = path.dirname(fileURLToPath(import.meta.url));
-    for (;;) {
-        if (fs.existsSync(path.join(directory, "package.json"))) return directory;
-        const parent = path.dirname(directory);
-        if (parent === directory) return directory;
-        directory = parent;
-    }
-}
 
-const ASSETS_ROOT = path.join(packageRoot(), "assets", "symbol-packs");
 
-function readManifest(packId: string): SymbolPackManifest | undefined {
+function readManifest(assetsRoot: string, packId: string): SymbolPackManifest | undefined {
     if (!PACK_ID.test(packId)) return undefined;
     try {
-        const raw = fs.readFileSync(path.join(ASSETS_ROOT, packId, "pack.json"), "utf8");
+        const raw = fs.readFileSync(path.join(assetsRoot, packId, "pack.json"), "utf8");
         const value = JSON.parse(raw) as Partial<SymbolPackManifest> | null;
         if (value === null || typeof value !== "object" || value.id !== packId || typeof value.name !== "string" || typeof value.symbols !== "object" || value.symbols === null) {
             return undefined;
@@ -62,17 +51,17 @@ function previewPath(packId: string, symbolId: string): string {
     return `/api/symbol-packs/${encodeURIComponent(packId)}/${encodeURIComponent(symbolId)}`;
 }
 
-export function listSymbolPacks(): StudioSymbolPackView[] {
+export function listSymbolPacks(assetsRoot: string): StudioSymbolPackView[] {
     let entries: fs.Dirent[];
     try {
-        entries = fs.readdirSync(ASSETS_ROOT, {withFileTypes: true});
+        entries = fs.readdirSync(assetsRoot, {withFileTypes: true});
     } catch {
         return [];
     }
     return entries
         .filter((entry) => entry.isDirectory())
         .flatMap((entry) => {
-            const pack = readManifest(entry.name);
+            const pack = readManifest(assetsRoot, entry.name);
             return pack === undefined ? [] : [{
                 id: pack.id,
                 name: pack.name,
@@ -87,13 +76,13 @@ export function listSymbolPacks(): StudioSymbolPackView[] {
         });
 }
 
-export function resolveSymbolPackAsset(packId: string, symbolId: string): {path: string; fileName: string} | undefined {
+export function resolveSymbolPackAsset(assetsRoot: string, packId: string, symbolId: string): {path: string; fileName: string} | undefined {
     if (!PACK_ID.test(packId) || !SYMBOL_ID.test(symbolId)) return undefined;
-    const pack = readManifest(packId);
+    const pack = readManifest(assetsRoot, packId);
     const fileName = pack?.symbols[symbolId];
     if (fileName === undefined || fileName.includes("/") || fileName.includes("\\")) return undefined;
-    const resolved = path.resolve(ASSETS_ROOT, packId, fileName);
-    const packRoot = path.resolve(ASSETS_ROOT, packId);
+    const resolved = path.resolve(assetsRoot, packId, fileName);
+    const packRoot = path.resolve(assetsRoot, packId);
     if (!resolved.startsWith(`${packRoot}${path.sep}`)) return undefined;
     try {
         const stat = fs.statSync(resolved);

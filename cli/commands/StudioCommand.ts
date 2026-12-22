@@ -1,4 +1,5 @@
 import {Command} from "commander";
+import path from "path";
 import {
     PokieGamePackageValidator,
     STUDIO_OPERATION,
@@ -138,6 +139,7 @@ export class StudioCommand implements CliCommandHandling {
             pokieVersion: this.pokieVersion,
             pokiePackageRoot: this.pokiePackageRoot,
             studioRoot: this.studioRoot,
+            symbolPackRoot: path.join(this.pokiePackageRoot, "assets", "symbol-packs"),
             initialContext: context,
             homeService: this.homeService,
             blueprintService: this.blueprintService,
