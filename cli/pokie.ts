@@ -35,6 +35,13 @@ function readOwnPackageRoot(): string {
 // Where the compiled cli/client assets live relative to this compiled file (dist/cli/pokie.js) —
 // computed once, here, and passed into ClientCommand/DevCommand, since resolving it needs
 // import.meta.url (see those commands' own comments on why they don't compute it themselves).
+// Built-in Studio symbol artwork packs ship beside this package's dist/ (assets/symbol-packs).
+// Resolved here for the same import.meta.url reason as ownClientRoot().
+function ownSymbolPackRoot(): string {
+    const currentDir = path.dirname(fileURLToPath(import.meta.url));
+    return path.join(currentDir, "..", "..", "assets", "symbol-packs");
+}
+
 function ownClientRoot(): string {
     const currentDir = path.dirname(fileURLToPath(import.meta.url));
     return path.join(currentDir, "client");
@@ -66,6 +73,7 @@ function run(): Promise<number> {
         pokiePackageRoot: readOwnPackageRoot(),
         clientRoot: ownClientRoot(),
         studioRoot: ownStudioRoot(),
+        symbolPackRoot: ownSymbolPackRoot(),
     });
     return dispatch(commands, process.argv, readOwnVersion());
 }

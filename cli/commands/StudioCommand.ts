@@ -49,6 +49,10 @@ export type StudioCommandDependencies = {
     // import.meta.url, which only works in cli/pokie.ts's real ESM build. cli/pokie.ts computes it
     // once (ownStudioRoot()) and passes it in.
     studioRoot?: string;
+    // Built-in symbol artwork packs (assets/symbol-packs inside this CLI package). Also computed in
+    // cli/pokie.ts for the same import.meta.url reason as studioRoot; pokiePackageRoot points at the
+    // core package, which ships no artwork, so it cannot stand in here.
+    symbolPackRoot?: string;
     process?: NodeJS.Process;
 };
 
@@ -67,6 +71,7 @@ export class StudioCommand implements CliCommandHandling {
     private readonly process: NodeJS.Process;
     private readonly pokieVersion: string;
     private readonly pokiePackageRoot: string;
+    private readonly symbolPackRoot: string | undefined;
     private readonly loadGame: NonNullable<StudioServerOptions["loadGame"]>;
     private readonly gamePackageValidator: PokieGamePackageValidator;
     private readonly gameRuntimeCache: StudioGameRuntimeCache;
@@ -81,6 +86,7 @@ export class StudioCommand implements CliCommandHandling {
     constructor(pokieVersion: string, pokiePackageRoot: string, dependencies: StudioCommandDependencies = {}) {
         this.pokieVersion = pokieVersion;
         this.pokiePackageRoot = pokiePackageRoot;
+        this.symbolPackRoot = dependencies.symbolPackRoot;
         this.createServer = dependencies.createServer ?? ((options) => new StudioServer(options));
         this.openBrowserImpl = dependencies.openBrowser ?? openBrowser;
         this.contextResolver = dependencies.contextResolver ?? new StudioContextResolver();
@@ -139,7 +145,7 @@ export class StudioCommand implements CliCommandHandling {
             pokieVersion: this.pokieVersion,
             pokiePackageRoot: this.pokiePackageRoot,
             studioRoot: this.studioRoot,
-            symbolPackRoot: path.join(this.pokiePackageRoot, "assets", "symbol-packs"),
+            symbolPackRoot: this.symbolPackRoot ?? path.join(this.pokiePackageRoot, "assets", "symbol-packs"),
             initialContext: context,
             homeService: this.homeService,
             blueprintService: this.blueprintService,

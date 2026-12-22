@@ -38,6 +38,9 @@ export type RegisterCliCommandsOptions = {
     pokiePackageRoot: string;
     clientRoot: string;
     studioRoot?: string;
+    // Built-in Studio symbol artwork packs, resolved from this CLI package's own assets directory.
+    // cli/pokie.ts computes it (ownSymbolPackRoot()) and passes it in, exactly like studioRoot.
+    symbolPackRoot?: string;
 };
 
 // The ONE place the full, real POKIE command tree is built -- every field/subcommand/option any of
@@ -52,7 +55,7 @@ export type RegisterCliCommandsOptions = {
 // to import and call directly, unlike cli/pokie.ts itself (whose module body calls run().then(...)
 // unconditionally on import).
 export function registerCliCommands(options: RegisterCliCommandsOptions): CliCommandHandling[] {
-    const {version, pokiePackageRoot, clientRoot, studioRoot} = options;
+    const {version, pokiePackageRoot, clientRoot, studioRoot, symbolPackRoot} = options;
     return [
         new BuildCommand(version, undefined, undefined, undefined, undefined, undefined, pokiePackageRoot),
         new CertificationCommand(version),
@@ -100,7 +103,7 @@ export function registerCliCommands(options: RegisterCliCommandsOptions): CliCom
             undefined,
             version,
         ),
-        new InternalStudioCommand(new StudioCommand(version, pokiePackageRoot, {studioRoot})),
+        new InternalStudioCommand(new StudioCommand(version, pokiePackageRoot, {studioRoot, symbolPackRoot})),
         new ValidateCommand(
             undefined,
             undefined,

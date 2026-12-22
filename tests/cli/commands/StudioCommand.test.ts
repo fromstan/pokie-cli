@@ -2,6 +2,31 @@ import path from "path";
 import {StudioCommand} from "../../../cli/commands/StudioCommand.js";
 import type {StudioServerHandling} from "@fromstan/pokie-studio";
 
+describe("StudioCommand symbol artwork packs", () => {
+    it("forwards the CLI-owned pack root instead of the core package root", async () => {
+        let received: {symbolPackRoot?: string} | undefined;
+        const server: StudioServerHandling = {
+            start: jest.fn().mockResolvedValue({host: "127.0.0.1", port: 0}),
+            stop: jest.fn().mockResolvedValue(undefined),
+        };
+        const symbolPackRoot = path.join(process.cwd(), "assets", "symbol-packs");
+        const command = new StudioCommand("2.0.0", process.cwd(), {
+            createServer: (options) => {
+                received = options;
+                return server;
+            },
+            openBrowser: () => undefined,
+            studioRoot: path.join(process.cwd(), "cli/studio-client"),
+            symbolPackRoot,
+        });
+
+        await command.run(["--no-open", "--port", "0"]);
+
+        expect(received?.symbolPackRoot).toBe(symbolPackRoot);
+        expect(received?.pokiePackageRoot).toBe(process.cwd());
+    });
+});
+
 describe("StudioCommand startup diagnostics", () => {
     it("turns a busy Studio port into an actionable --port diagnostic", async () => {
         const addressInUse = Object.assign(new Error("listen EADDRINUSE: address already in use 127.0.0.1:3200"), {

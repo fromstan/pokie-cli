@@ -1,6 +1,6 @@
 {
     "name": "@fromstan/pokie-cli",
-    "version": "2.0.12",
+    "version": "2.0.13",
     "description": "POKIE command-line interface and local Studio application server.",
     "type": "module",
     "bin": {
